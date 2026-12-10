@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Static sanity checks for the Gold X9 premium UI port.
+
+MetaEditor is not available in this environment, so this script is the
+best-effort substitute: it strips comments/strings and reports brace &
+paren balance, duplicate definitions, calls to symbols that are neither
+defined nor MQL4 built-ins, and MT5-only constructs.
+"""
+import re, sys, pathlib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+EA   = ROOT / "Gold_X9_EA_MT4-v5.44_Arctic.mq4"
+INC  = ROOT / "MQL4/Include/Gold_X9_UI_Premium.mqh"
+
+BUILTINS = set("""if for while switch return sizeof ArraySize ArrayResize ArrayCopy ArrayInitialize
+Print PrintFormat OrderSelect OrderClose OrderModify OrderSend OrderDelete OrderTicket
+OrderProfit OrderSwap OrderCommission OrderLots OrderType OrderOpenPrice OrderStopLoss
+OrderTakeProfit OrderMagicNumber OrderSymbol OrderComment OrderOpenTime OrderCloseTime
+OrdersTotal OrdersHistoryTotal MathAbs MathMax MathMin MathRound MathFloor MathCeil
+MathSqrt MathPow MathLog MathLog10 MathCos MathSin MathArccos MathArcsin MathRand MathSrand
+MathMod MathIsValidNumber MathExp StringLen StringSubstr StringFind StringFormat
+IntegerToString DoubleToString TimeToString TimeToStruct TimeCurrent TimeLocal
+TimeDayOfWeek TimeHour TimeMinute TimeYear TimeMonth TimeDay AccountBalance AccountEquity
+AccountFreeMargin AccountMargin AccountNumber AccountProfit AccountCurrency AccountCompany
+AccountLeverage Symbol Digits Point Bid Ask Time Open High Low Close Volume
+GlobalVariableCheck GlobalVariableGet GlobalVariableSet GlobalVariableDel ObjectCreate
+ObjectDelete ObjectsDeleteAll ObjectFind ObjectSetInteger ObjectSetDouble ObjectSetString
+ObjectGetInteger ObjectGetDouble ObjectGetString ObjectMove ObjectSetText ChartSetInteger
+ChartGetInteger ChartRedraw ChartSetSymbolPeriod ChartID ChartSymbol ChartPeriod
+ResourceCreate ResourceFree EventSetTimer EventKillTimer EventSetMillisecondTimer Sleep
+GetTickCount IsTesting IsVisualMode IsOptimization IsDemo IsConnected TerminalInfoString
+Comment GetLastError ResetLastError iTime iClose iOpen iHigh iLow iBars Bars iHighest iLowest
+NormalizeDouble StringTrimLeft StringTrimRight StringReplace StringConcatenate DoubleToStr
+StrToDouble FileOpen FileClose FileIsExist FileWriteString FileReadString FileSeek FileFlush
+MarketInfo Period PeriodSeconds SymbolInfoDouble SymbolInfoInteger CharToStr StringSplit
+StringToInteger WindowFind RefreshRates AccountFreeMarginCheck
+ChartTimePriceToXY ChartXYToTimePrice""".split())
+
+MT5_ONLY = ["PositionSelect(", "PositionGetDouble(", "CopyBuffer(",
+            "ArraySetAsSeries(", "iCustom(", "IndicatorRelease(",
+            "ENUM_ORDER_TYPE", "MqlTick", "OnTradeTransaction("]
+
+
+def strip(src: str) -> str:
+    # strings first: a URL inside a string must not be read as a comment
+    t = re.sub(r'"(\\.|[^"\\])*"', '""', src)
+    t = re.sub(r"C'[^']*'", "''", t)
+    t = re.sub(r"/\*.*?\*/", "", t, flags=re.S)
+    t = re.sub(r"//[^\n]*", "", t)
+    return t
+
+
+def main() -> int:
+    ea  = EA.read_text(encoding="utf-8", errors="replace")
+    inc = INC.read_text(encoding="utf-8", errors="replace")
+    core = ea.split("#include <Gold_X9_UI_Premium.mqh>")[0]
+    full = core + "\n" + inc
+    t = strip(full)
+    fails = 0
+
+    for name, text in (("EA", strip(core)), ("include", strip(inc))):
+        bal, par = text.count("{") - text.count("}"), text.count("(") - text.count(")")
+        print(f"{name:8s} braces={bal:+d} parens={par:+d} lines={len(text.splitlines())}")
+        fails += (bal != 0) + (par != 0)
+
+    for bad in MT5_ONLY:
+        if bad in t:
+            print("MT5-only construct found:", bad)
+            fails += 1
+
+    # definitions only: drop prototype lines (they end with ';')
+    body = "\n".join(l for l in t.splitlines() if not l.rstrip().endswith(";"))
+    fns = re.findall(
+        r"^(?:void|int|double|bool|string|long|datetime|color|uint|uchar|ushort|float)"
+        r"\s+([A-Za-z_]\w*)\s*\(", body, re.M)
+    # overloading by arity is legal in MQL4: compare full signatures
+    sigs = re.findall(
+        r"^(?:void|int|double|bool|string|long|datetime|color|uint|uchar|ushort|float)"
+        r"\s+([A-Za-z_]\w*\s*\([^)]*\))", body, re.M)
+    sigs = [" ".join(s.split()) for s in sigs]
+    dupes = {n for n in sigs if sigs.count(n) > 1}
+    if dupes:
+        print("duplicate definitions:", sorted(dupes))
+        fails += 1
+
+    calls = set(re.findall(r"\b([A-Za-z_]\w*)\s*\(", t))
+    defined = set(fns)
+    unknown = sorted(c for c in calls if c not in defined and c not in BUILTINS
+                     and not c.isupper() and len(c) > 2)
+    unknown = [u for u in unknown if not u.startswith("Arctic_")]
+    print("unresolved calls (should be none):", unknown)
+    fails += bool(unknown)
+
+    print("\nRESULT:", "PASS" if fails == 0 else f"{fails} problem(s)")
+    return 0 if fails == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

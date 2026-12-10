@@ -198,8 +198,6 @@ extern double           InpMaxLossPerTradeUSD  = 14.0;           // Hard money s
 #define EQ_PANEL_W       486
 #define EQ_NARROW_W      415
 #define EQ_PANEL_H       250
-#define EQ_BMP_W         462
-#define EQ_BMP_H         168
 #define PA_PANEL_W       566
 #define PA_ROWS_SHOWN    5
 #define PA_AN_BLOCK_H    108
@@ -233,7 +231,6 @@ double            m_eq_start_balance     = 0.0;
 int               m_eq_filter_mode       = 0;
 bool              m_eq_show_hwm          = true;
 bool              m_eq_minimized         = false;
-uint              m_eq_pixels[];
 string            m_eq_res_name          = "";
 DailyProfitRow    m_pa_days[];
 int               m_pa_day_count         = 0;
@@ -354,11 +351,13 @@ string            m_gv_prefix            = "";
 #define CLR_BUY_BTN_FG    C'127,178,217'
 #define CLR_SELL_BTN_FG   C'255,59,92'
 
-//--- ARCTIC UI forward declarations
+//--- PREMIUM UI forward declarations (bodies live under the include at EOF)
 bool Arctic_HandleEvent(const int id,const long &lparam,const double &dparam,const string &sparam);
 void Arctic_Init();
 void Arctic_RenderAll();
 void Arctic_RenderCountdown();
+void Arctic_CleanAllObjects();
+void ApplyPremiumChartFraming();
 
 //+------------------------------------------------------------------+
 //| Analysis filters: CSV parsing                                    |
@@ -544,11 +543,6 @@ int OnInit()
 
    //--- Clean any stale GUI / chart objects from previous versions
    ObjectsDeleteAll(0, GUI_PREFIX);
-   ObjectsDeleteAll(0, GUI_EQ_PREFIX);
-   ObjectsDeleteAll(0, GUI_PA_PREFIX);
-
-   ArrayResize(m_eq_pixels, EQ_BMP_W * EQ_BMP_H);
-   EqClearCanvas(EqMakeARGB(255, 24, 30, 42));
 
    LoadOrInitEquityState();
    InitSubStrategies();
@@ -559,8 +553,6 @@ int OnInit()
 
    m_last_chart_w = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
    m_last_chart_h = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
-   m_lay_bot      = 0;                 // force the shared layout to be computed
-   LayoutRecalc();
 
    bool can_render = (!IsTesting() || IsVisualMode());
    if(can_render)
@@ -575,10 +567,8 @@ int OnInit()
 
    ChartSetInteger(0, CHART_EVENT_MOUSE_MOVE, true);
 
-   if(InpUseImageSkin)
-      Print("Gold X9 ARCTIC icons -> MQL4\\Images\\", InpSkinFolder, "\\icon_*.bmp  (vector fallback if missing)");
-   else
-      Print("Gold X9 ARCTIC icons -> in-code vector icons.");
+   Print("Gold X9 PREMIUM UI: every panel is a ResourceCreate() ARGB bitmap ",
+         "(exact pixel size) + OBJ_LABEL text layer; no external image files needed.");
 
    Print("Gold X9 EA MT4 v5.44 ARCTIC MINIMAL Initialized.");
    return(INIT_SUCCEEDED);
@@ -593,11 +583,9 @@ void OnDeinit(const int reason)
       MaybeWriteBacktestHtmlReport();
 
    ObjectsDeleteAll(0, GUI_PREFIX);
-   ObjectsDeleteAll(0, GUI_EQ_PREFIX);
-   ObjectsDeleteAll(0, GUI_PA_PREFIX);
    ObjectsDeleteAll(0, CD_PREFIX);
    ObjectsDeleteAll(0, SWING_PREFIX);
-   ObjectsDeleteAll(0, "GX9A_");
+   Arctic_CleanAllObjects();
    EventKillTimer();
    if(StringLen(m_eq_res_name) > 0)
       ResourceFree(m_eq_res_name);
@@ -613,9 +601,10 @@ void OnTimer()
    //--- layout watchdog (no ticks when market is closed)
    int cw = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
    int ch = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
-   if(cw > 0 && ch > 0 && (cw != m_lay_cw || ch != m_lay_ch || PriceScaleWidth() != m_lay_scale))
+   if(cw > 0 && ch > 0 && (cw != m_lay_cw || ch != m_lay_ch))
      {
-      LayoutRecalc();
+      m_lay_cw = cw;
+      m_lay_ch = ch;
       m_cd_y = -1.0;
       Arctic_RenderAll();
       ChartRedraw(0);
@@ -647,11 +636,12 @@ void ApplySlateChartTheme()
    ChartSetInteger(0, CHART_SHIFT, true);
    ChartSetInteger(0, CHART_FOREGROUND, false);
 
-   color bg   = C'18,22,31';    // #12161F ARCTIC charcoal
-   color fg   = C'126,139,163'; // #7E8BA3 scale labels
-   color grid = C'30,40,58';    // subtle grid
-   color bull = C'0,232,143';   // #00E88F bull
-   color bear = C'255,59,92';   // #FF3B5C bear
+   //--- Gold X9 PREMIUM palette: obsidian plot, metallic gold accents
+   color bg    = C'5,7,10';      // #05070A chart canvas
+   color fg    = C'92,101,114';  // #5C6572 scale labels
+   color grid  = C'30,35,43';    // #1E232B hairlines
+   color bull  = C'34,226,122';  // #22E27A
+   color bear  = C'255,74,92';   // #FF4A5C
 
    ChartSetInteger(0, CHART_COLOR_BACKGROUND, bg);
    ChartSetInteger(0, CHART_COLOR_FOREGROUND, fg);
@@ -664,6 +654,44 @@ void ApplySlateChartTheme()
    ChartSetInteger(0, CHART_COLOR_VOLUME, C'54,60,78');
    ChartSetInteger(0, CHART_COLOR_BID, bull);
    ChartSetInteger(0, CHART_COLOR_ASK, bear);
+
+   //--- The dashboard paints its own ruler inside the chart bezel, so the
+   //--- native scales are hidden and the plot is shifted into the frame.
+   ApplyPremiumChartFraming();
+  }
+
+//+------------------------------------------------------------------+
+//| Hide the native scales and place the plot inside the gold bezel  |
+//+------------------------------------------------------------------+
+void ApplyPremiumChartFraming()
+  {
+   if(IsOptimization()) return;
+   ChartSetInteger(0, CHART_SHOW_PRICE_SCALE, false);
+   ChartSetInteger(0, CHART_COLOR_BACKGROUND, PU_CHART);
+   ChartSetInteger(0, CHART_COLOR_VOLUME, PU_CHART);
+   ChartSetInteger(0, CHART_COLOR_GRID, PU_CHART);
+   ChartSetInteger(0, CHART_SHOW_PERIOD_SEP, false);
+
+   int cw = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
+   int ch = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+   double sc;
+   PanelGeometry(cw, ch, sc);
+   if(cw > 320 && ch > 240)
+     {
+      //--- keep exactly one plot-window of empty space on the right so the
+      //--- newest candle stops at the bezel instead of running under the PA
+      if(L_plot[2] > 0)
+        {
+         double shift = L_plot[2] * 100.0 / (double)cw;
+         if(shift < 0.5) shift = 0.5;
+         if(shift > 50.0) shift = 50.0;
+         ChartSetInteger(0, CHART_SHIFT_SIZE, shift);
+        }
+     }
+
+   //--- the dashboard draws its own ruler, so the native one stays off
+   ChartSetInteger(0, CHART_SHOW_PRICE_SCALE, false);
+   ChartRedraw(0);
   }
 
 //+------------------------------------------------------------------+
@@ -684,7 +712,6 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
         {
          m_last_chart_w = cw;
          m_last_chart_h = ch;
-         LayoutRecalc();
          m_cd_y = -1.0;
          Arctic_RenderAll();
          ChartRedraw(0);
@@ -1942,111 +1969,9 @@ string TilePx(double v)
 //+------------------------------------------------------------------+
 //| Shared panel layout (HUD / EQ / PA end on ONE line)              |
 //+------------------------------------------------------------------+
-int PriceScaleWidth()
-  {
-   double ref = (Bid > 0.0 ? Bid : Close[0]);
-   if(ref <= 0.0) return 62;
-   int w = (int)(StringLen(DoubleToString(ref, Digits)) * 7.0) + 22;
-   if(w < 46) w = 46;
-   if(w > 96) w = 96;
-   return w;
-  }
 
-void LayoutRecalc()
-  {
-   int cw_raw = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
-   int ch     = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
-   if(cw_raw <= 0) cw_raw = 1280;
-   if(ch <= 0)     ch = 760;
-   int scale_w = PriceScaleWidth();
-   m_lay_scale = scale_w;
-   m_lay_cw    = cw_raw;
-   m_lay_ch    = ch;
-   int cw = cw_raw - InpEqPanelMarginX;
-   if(cw < 600) cw = 600;
-
-   //--- the common bottom line: chart bottom (margin input, default 0)
-   m_lay_bot = ch - InpEqPanelMarginY;
-   if(m_lay_bot < 360) m_lay_bot = ch;
-   if(m_lay_bot < 360) m_lay_bot = 360;
-
-   //--- main panel: width 420 (ARCTIC), frame extended down to that line
-   m_lay_hud_h = m_lay_bot - InpPanelY;
-   if(m_lay_hud_h < 560)
-      m_lay_hud_h = 560;
-
-   //--- equity panel: bottom-left right after the HUD
-   int eqh = m_eq_minimized ? 30 : EQ_PANEL_H;
-   m_lay_eq_x = InpPanelX + 420 + InpEqGapX;
-   m_lay_eq_y = m_lay_bot - eqh;
-   if(m_lay_eq_y < 0) m_lay_eq_y = 0;
-
-   //--- profit analyser: right column, three tiers
-   int pw = PA_PANEL_W;
-   int px = cw - pw;
-   m_lay_eq_w = EQ_PANEL_W;
-   int eq_right = m_lay_eq_x + m_lay_eq_w;
-   int pa_h = m_lay_bot - InpPaPanelY;
-
-   int narrow = cw - InpPaRightInset - eq_right - LAYOUT_GAP;
-   if(narrow < 350 && (cw - InpPaRightInset - m_lay_eq_x - LAYOUT_GAP - EQ_NARROW_W) >= 400)
-    {
-      m_lay_eq_w = EQ_NARROW_W;
-      eq_right   = m_lay_eq_x + m_lay_eq_w;
-      narrow     = cw - InpPaRightInset - eq_right - LAYOUT_GAP;
-    }
-   if(narrow >= PA_PANEL_W)
-     {
-      pw = PA_PANEL_W;
-      px = cw - InpPaRightInset - pw;
-     }
-   else if(narrow >= 290)
-     {
-      pw = narrow;
-      px = cw - InpPaRightInset - pw;
-     }
-   else
-     {
-      px = m_lay_eq_x;
-      pw = cw - InpPaRightInset - px;
-      if(pw > 900) pw = 900;
-      if(pw < 300) pw = 300;
-      pa_h = m_lay_eq_y - 10 - InpPaPanelY;
-     }
-   if(pw < 280)
-     {
-      px = m_lay_eq_x;
-      pw = cw - px;
-      if(pw > 900) pw = 900;
-      if(pw < 300) pw = 300;
-      pa_h = m_lay_eq_y - 10 - InpPaPanelY;
-     }
-   m_lay_pa_x = px;
-   m_lay_pa_w = pw;
-   m_lay_pa_h = pa_h;
-   if(m_lay_pa_h > m_lay_bot - InpPaPanelY)
-      m_lay_pa_h = m_lay_bot - InpPaPanelY;
-   if(m_lay_pa_h < PA_HEAD_H + PA_FOOT_H + 48)
-      m_lay_pa_h = PA_HEAD_H + PA_FOOT_H + 48;
-
-   int rows_area = m_lay_pa_h - PA_HEAD_H - PA_FOOT_H;
-   int rows = rows_area / 24;
-   if(rows < 3)  rows = 3;
-   if(rows > 30) rows = 30;
-   m_lay_pa_rows  = rows;
-   m_lay_pa_pitch = (double)rows_area / (double)rows;
-  }
 
 //--- recompute the layout whenever the chart area really changed
-void LayoutEnsure()
-  {
-   int cw = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
-   int ch = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
-   if(cw <= 0) cw = 1280;
-   if(ch <= 0) ch = 760;
-   if(m_lay_bot <= 0 || cw != m_lay_cw || ch != m_lay_ch || PriceScaleWidth() != m_lay_scale)
-      LayoutRecalc();
-  }
 
 //--- clock tint by trading session (server time)
 color SessionClockColor()
@@ -2245,127 +2170,6 @@ bool SyncClosedTradeEquityCurve(bool force)
   }
 
 //+------------------------------------------------------------------+
-//| Pure MQL4 ARGB Pixel Rasterizer Helpers (In-Panel Bitmap Canvas) |
-//+------------------------------------------------------------------+
-uint EqMakeARGB(uchar a, uchar r, uchar g, uchar b)
-  {
-   return (((uint)a << 24) | ((uint)r << 16) | ((uint)g << 8) | (uint)b);
-  }
-
-void EqClearCanvas(uint argb)
-  {
-   int total = ArraySize(m_eq_pixels);
-   for(int p = 0; p < total; p++)
-      m_eq_pixels[p] = argb;
-  }
-
-void EqPutPixel(int px, int py, uint argb)
-  {
-   if(px < 0 || px >= EQ_BMP_W || py < 0 || py >= EQ_BMP_H)
-      return;
-   m_eq_pixels[py * EQ_BMP_W + px] = argb;
-  }
-
-void EqBlendPixel(int px, int py, uchar r, uchar g, uchar b, uchar alpha)
-  {
-   if(px < 0 || px >= EQ_BMP_W || py < 0 || py >= EQ_BMP_H)
-      return;
-   int idx = py * EQ_BMP_W + px;
-   uint dst = m_eq_pixels[idx];
-   uint dr  = (dst >> 16) & 0xFF;
-   uint dg  = (dst >> 8)  & 0xFF;
-   uint db  =  dst        & 0xFF;
-   uint a   = (uint)alpha;
-   uint inv = 255 - a;
-   uchar nr = (uchar)(((uint)r * a + dr * inv) / 255);
-   uchar ng = (uchar)(((uint)g * a + dg * inv) / 255);
-   uchar nb = (uchar)(((uint)b * a + db * inv) / 255);
-   m_eq_pixels[idx] = EqMakeARGB(255, nr, ng, nb);
-  }
-
-void EqFillRect(int rx, int ry, int rw, int rh, uint argb)
-  {
-   for(int yy = ry; yy < ry + rh; yy++)
-     {
-      if(yy < 0 || yy >= EQ_BMP_H) continue;
-      int row_off = yy * EQ_BMP_W;
-      for(int xx = rx; xx < rx + rw; xx++)
-        {
-         if(xx < 0 || xx >= EQ_BMP_W) continue;
-         m_eq_pixels[row_off + xx] = argb;
-        }
-     }
-  }
-
-void EqDrawRectOutline(int rx, int ry, int rw, int rh, uint argb)
-  {
-   for(int xx = rx; xx < rx + rw; xx++)
-     {
-      EqPutPixel(xx, ry, argb);
-      EqPutPixel(xx, ry + rh - 1, argb);
-     }
-   for(int yy = ry; yy < ry + rh; yy++)
-     {
-      EqPutPixel(rx, yy, argb);
-      EqPutPixel(rx + rw - 1, yy, argb);
-     }
-  }
-
-void EqDrawHLineDashed(int x1, int x2, int py, uint argb, int dash, int gap)
-  {
-   int step = MathMax(1, dash + gap);
-   for(int xx = x1; xx <= x2; xx += step)
-     {
-      int end_x = (int)MathMin((double)(xx + dash - 1), (double)x2);
-      for(int dx = xx; dx <= end_x; dx++)
-         EqPutPixel(dx, py, argb);
-     }
-  }
-
-void EqDrawVLineDashed(int px, int y1, int y2, uint argb, int dash, int gap)
-  {
-   int step = MathMax(1, dash + gap);
-   for(int yy = y1; yy <= y2; yy += step)
-     {
-      int end_y = (int)MathMin((double)(yy + dash - 1), (double)y2);
-      for(int dy = yy; dy <= end_y; dy++)
-         EqPutPixel(px, dy, argb);
-     }
-  }
-
-void EqDrawLine(int x0, int y0, int x1, int y1, uint argb, int thickness)
-  {
-   int dx  = MathAbs(x1 - x0);
-   int dy  = -MathAbs(y1 - y0);
-   int sx  = (x0 < x1) ? 1 : -1;
-   int sy  = (y0 < y1) ? 1 : -1;
-   int err = dx + dy;
-
-   while(true)
-     {
-      EqPutPixel(x0, y0, argb);
-      if(thickness >= 2)
-        {
-         EqPutPixel(x0, y0 + 1, argb);
-         EqPutPixel(x0 + 1, y0, argb);
-        }
-      if(x0 == x1 && y0 == y1)
-         break;
-      int e2 = 2 * err;
-      if(e2 >= dy) { err += dy; x0 += sx; }
-      if(e2 <= dx) { err += dx; y0 += sy; }
-     }
-  }
-
-int EqValToY(double val, double v_min, double v_max, int plot_y, int plot_h)
-  {
-   double denom = MathMax(1e-6, v_max - v_min);
-   double frac  = (val - v_min) / denom;
-   if(frac < 0.0) frac = 0.0;
-   if(frac > 1.0) frac = 1.0;
-   return (plot_y + plot_h - (int)MathRound(frac * (double)plot_h));
-  }
-
 string FormatCompactMoney(double val)
   {
    double av = MathAbs(val);
@@ -4089,1180 +3893,84 @@ void GenerateBacktestHtmlReport(bool final_report)
   }
 
 //+------------------------------------------------------------------+
-//|  ARCTIC MINIMAL UI MODULE (inlined) - Mockup #10 exact rebuild   |
+//|  GOLD X9 - PREMIUM UI ADAPTER (v5.44 ARCTIC -> PREMIUM)           |
+//|                                                                   |
+//|  The whole visual system lives in                           |
+//|      MQL4/Include/Gold_X9_UI_Premium.mqh                          |
+//|                                                                   |
+//|  This block only adapts the EA's historical UI entry points:      |
+//|      Arctic_Init()            -> PU_Init() + first paint          |
+//|      Arctic_RenderAll()       -> PU_Render()                      |
+//|      Arctic_RenderCountdown() -> clock / candle countdown pass    |
+//|      Arctic_HandleEvent()     -> PU_OnEvent()                     |
+//|      Arctic_CleanAllObjects() -> PU_Clean()                       |
+//|                                                                   |
+//|  No trading logic is touched: signals, risk maths, order           |
+//|  execution, lot sizing, SL/TP, trailing, break-even, strategy      |
+//|  identifiers and identifiers of magic numbers are untouched.       |
 //+------------------------------------------------------------------+
-//+------------------------------------------------------------------+
-//|                                          GoldX9_Arctic_UI.mqh    |
-//|  GOLD X9 - ARCTIC MINIMAL UI (Mockup #10 exact rebuild)          |
-//|  Full-width layout: header bar + 4 KPI cards + risk strip +      |
-//|  hero equity curve + profit analyser + 3x3 strategy tiles +      |
-//|  button bar + STOP TRADING switch (settings block).              |
-//+------------------------------------------------------------------+
+#include <Gold_X9_UI_Premium.mqh>
 
-#define A_PX  "GX9A_"
+//--- g_trading_stopped lives in the UI include (it is a UI/state flag).
+//--- The trading core only *reads* it, so ownership moves with the UI.
 
-//--- core globals required by the EA core
-bool   g_trading_stopped   = false;
-bool   g_arctic_wiped      = false;
-int    g_arctic_cell_h     = 56;
-
-//--- ui state
-int    m_ax_tf_sel         = 9;      // equity window: 0..9 -> M1..ALL (default ALL)
-int    m_ax_eq_w           = 0;
-int    m_ax_eq_h           = 0;
-
-//--- ARCTIC MINIMAL THEME
-#define A_BG      C'18,22,31'
-#define A_PANEL   C'22,28,40'
-#define A_CARD    C'26,34,49'
-#define A_CARD2   C'30,39,56'
-#define A_BORDER  C'43,56,82'
-#define A_BORDER_D C'34,44,66'
-#define A_TRACK   C'35,45,66'
-#define A_ICE     C'127,178,217'
-#define A_ICE_B   C'168,212,240'
-#define A_WHITE   C'237,243,250'
-#define A_TEXT    C'199,211,227'
-#define A_LABEL   C'126,140,163'
-#define A_GREEN   C'31,220,164'
-#define A_RED     C'255,59,92'
-#define A_AMBER   C'255,184,48'
-#define A_BLUE    C'95,140,205'
-#define A_SHADOW  C'10,13,19'
-#define A_DARKTXT C'18,24,34'
-
-//--- forward declarations (must match the EA core prototypes exactly)
-void Arctic_Init();
-void Arctic_RenderAll();
-void Arctic_RenderCountdown();
-bool Arctic_HandleEvent(const int id,const long &lparam,const double &dparam,const string &sparam);
-void Arctic_CleanAllObjects();
-
-//+------------------------------------------------------------------+
-//| PRIMITIVES                                                         |
-//+------------------------------------------------------------------+
-void A_Rect(string name,int x,int y,int w,int h,color bg,color bd)
+void Arctic_Init()
   {
-   if(w<1) w=1;
-   if(h<1) h=1;
-   if(ObjectFind(0,name)<0)
+   g_trading_stopped = false;
+   if(!IsTesting() && !IsOptimization() && GlobalVariableCheck(m_gv_prefix + "STOP"))
+      g_trading_stopped = (GlobalVariableGet(m_gv_prefix + "STOP") > 0.5);
+   m_user_paused = g_trading_stopped;
+
+   if(InpMagicNumber == 909090)
      {
-      ObjectCreate(0,name,OBJ_RECTANGLE_LABEL,0,0,0);
-      ObjectSetInteger(0,name,OBJPROP_CORNER,CORNER_LEFT_UPPER);
-      ObjectSetInteger(0,name,OBJPROP_BACK,false);
-      ObjectSetInteger(0,name,OBJPROP_SELECTABLE,false);
-      ObjectSetInteger(0,name,OBJPROP_HIDDEN,true);
-     }
-   ObjectSetInteger(0,name,OBJPROP_XDISTANCE,x);
-   ObjectSetInteger(0,name,OBJPROP_YDISTANCE,y);
-   ObjectSetInteger(0,name,OBJPROP_XSIZE,w);
-   ObjectSetInteger(0,name,OBJPROP_YSIZE,h);
-   ObjectSetInteger(0,name,OBJPROP_BGCOLOR,bg);
-   ObjectSetInteger(0,name,OBJPROP_COLOR,bd);
-   ObjectSetInteger(0,name,OBJPROP_BORDER_TYPE,BORDER_FLAT);
-   ObjectSetInteger(0,name,OBJPROP_WIDTH,1);
-  }
-
-void A_Del(string name) { ObjectDelete(0,name); }
-
-void A_Dot(string name,int x,int y,int d,color clr)
-  { A_Rect(name,x,y,d,d,clr,clr); }
-
-void A_Txt(string name,string text,int x,int y,color clr,int fs,bool bold,string font)
-  {
-   if(ObjectFind(0,name)<0)
-     {
-      ObjectCreate(0,name,OBJ_LABEL,0,0,0);
-      ObjectSetInteger(0,name,OBJPROP_CORNER,CORNER_LEFT_UPPER);
-      ObjectSetInteger(0,name,OBJPROP_BACK,false);
-      ObjectSetInteger(0,name,OBJPROP_SELECTABLE,false);
-      ObjectSetInteger(0,name,OBJPROP_HIDDEN,true);
-     }
-   string f=font;
-   if(bold && StringFind(font,"Bold")<0) f=font+" Bold";
-   ObjectSetInteger(0,name,OBJPROP_XDISTANCE,x);
-   ObjectSetInteger(0,name,OBJPROP_YDISTANCE,y);
-   ObjectSetString(0,name,OBJPROP_TEXT,text);
-   ObjectSetString(0,name,OBJPROP_FONT,f);
-   ObjectSetInteger(0,name,OBJPROP_FONTSIZE,fs);
-   ObjectSetInteger(0,name,OBJPROP_COLOR,clr);
-   ObjectSetInteger(0,name,OBJPROP_ANCHOR,ANCHOR_LEFT_UPPER);
-  }
-
-void A_TxtR(string name,string text,int x,int y,color clr,int fs,bool bold,string font)
-  {
-   A_Txt(name,text,x,y,clr,fs,bold,font);
-   ObjectSetInteger(0,name,OBJPROP_ANCHOR,ANCHOR_RIGHT_UPPER);
-  }
-
-void A_TxtC(string name,string text,int x,int y,color clr,int fs,bool bold,string font)
-  {
-   A_Txt(name,text,x,y,clr,fs,bold,font);
-   ObjectSetInteger(0,name,OBJPROP_ANCHOR,ANCHOR_UPPER);
-  }
-
-void A_Btn(string name,string text,int x,int y,int w,int h,color bg,color fg,color bd,int fs)
-  {
-   if(ObjectFind(0,name)<0)
-     {
-      ObjectCreate(0,name,OBJ_BUTTON,0,0,0);
-      ObjectSetInteger(0,name,OBJPROP_CORNER,CORNER_LEFT_UPPER);
-      ObjectSetInteger(0,name,OBJPROP_BACK,false);
-      ObjectSetInteger(0,name,OBJPROP_SELECTABLE,false);
-      ObjectSetInteger(0,name,OBJPROP_HIDDEN,true);
-     }
-   ObjectSetInteger(0,name,OBJPROP_XDISTANCE,x);
-   ObjectSetInteger(0,name,OBJPROP_YDISTANCE,y);
-   ObjectSetInteger(0,name,OBJPROP_XSIZE,w);
-   ObjectSetInteger(0,name,OBJPROP_YSIZE,h);
-   ObjectSetInteger(0,name,OBJPROP_BGCOLOR,bg);
-   ObjectSetInteger(0,name,OBJPROP_COLOR,fg);
-   ObjectSetInteger(0,name,OBJPROP_STATE,false);
-   ObjectSetString(0,name,OBJPROP_TEXT,text);
-   ObjectSetString(0,name,OBJPROP_FONT,"Segoe UI Bold");
-   ObjectSetInteger(0,name,OBJPROP_FONTSIZE,fs);
-  }
-
-//+------------------------------------------------------------------+
-//| ICONS - sized bitmaps (MQL4\Images\GoldX9Arctic) + vector fallback|
-//+------------------------------------------------------------------+
-void A_IcoVector(string kind,string key,int x,int y,int s,color clr);
-void A_IcoWallet(string k,int x,int y,int s,color c);
-void A_IcoChart(string k,int x,int y,int s,color c);
-void A_IcoArrows(string k,int x,int y,int s,color c);
-void A_IcoCalendar(string k,int x,int y,int s,color c);
-void A_IcoShield(string k,int x,int y,int s,color c);
-void A_IcoGear(string k,int x,int y,int s,color c);
-void A_IcoPower(string k,int x,int y,int s,color c);
-void A_IcoClock(string k,int x,int y,int s,color c);
-
-void A_IcoWallet(string k,int x,int y,int s,color c)
-  {
-   int u=MathMax(1,s/10);
-   A_Rect(A_PX+k+"a",x+u,y+3*u,8*u,6*u,c,c);
-   A_Rect(A_PX+k+"b",x+u,y+3*u,8*u,1*u,A_CARD,A_CARD);
-   A_Rect(A_PX+k+"c",x+5*u,y+5*u,3*u,2*u,A_CARD,c);
-   A_Rect(A_PX+k+"d",x+6*u,y+5*u,1*u,2*u,c,c);
-  }
-
-void A_IcoChart(string k,int x,int y,int s,color c)
-  {
-   int u=MathMax(1,s/10);
-   A_Rect(A_PX+k+"a",x+u,y+u,1*u,8*u,A_BORDER_D,A_BORDER_D);
-   A_Rect(A_PX+k+"b",x+u,y+7*u,8*u,1*u,A_BORDER_D,A_BORDER_D);
-   A_Rect(A_PX+k+"c",x+2*u,y+5*u,1*u,2*u,c,c);
-   A_Rect(A_PX+k+"d",x+4*u,y+3*u,1*u,4*u,c,c);
-   A_Rect(A_PX+k+"e",x+6*u,y+1*u,1*u,6*u,c,c);
-  }
-
-void A_IcoArrows(string k,int x,int y,int s,color c)
-  {
-   int u=MathMax(1,s/10);
-   A_Rect(A_PX+k+"a",x+1*u,y+2*u,2*u,6*u,c,c);
-   A_Rect(A_PX+k+"b",x+0*u,y+3*u,4*u,1*u,c,c);
-   A_Rect(A_PX+k+"c",x+6*u,y+2*u,2*u,6*u,c,c);
-   A_Rect(A_PX+k+"d",x+5*u,y+6*u,4*u,1*u,c,c);
-  }
-
-void A_IcoCalendar(string k,int x,int y,int s,color c)
-  {
-   int u=MathMax(1,s/10);
-   A_Rect(A_PX+k+"a",x+u,y+2*u,8*u,7*u,A_CARD,c);
-   A_Rect(A_PX+k+"b",x+u,y+2*u,8*u,2*u,c,c);
-   A_Dot(A_PX+k+"c",x+2*u,y+5*u,u,c);
-   A_Dot(A_PX+k+"d",x+4*u,y+5*u,u,c);
-   A_Dot(A_PX+k+"e",x+6*u,y+5*u,u,c);
-   A_Dot(A_PX+k+"f",x+2*u,y+7*u,u,c);
-  }
-
-void A_IcoShield(string k,int x,int y,int s,color c)
-  {
-   int u=MathMax(1,s/10);
-   A_Rect(A_PX+k+"a",x+2*u,y+u,6*u,2*u,c,c);
-   A_Rect(A_PX+k+"b",x+2*u,y+3*u,6*u,3*u,c,c);
-   A_Rect(A_PX+k+"c",x+3*u,y+6*u,4*u,2*u,c,c);
-   A_Rect(A_PX+k+"d",x+4*u,y+8*u,2*u,1*u,c,c);
-   A_Rect(A_PX+k+"e",x+3*u,y+4*u,1*u,1*u,A_CARD,A_CARD);
-   A_Rect(A_PX+k+"f",x+4*u,y+5*u,1*u,1*u,A_CARD,A_CARD);
-   A_Rect(A_PX+k+"g",x+5*u,y+4*u,2*u,1*u,A_CARD,A_CARD);
-  }
-
-void A_IcoGear(string k,int x,int y,int s,color c)
-  {
-   int u=MathMax(1,s/10);
-   A_Rect(A_PX+k+"a",x+3*u,y+3*u,4*u,4*u,c,c);
-   A_Rect(A_PX+k+"b",x+4*u,y+u,2*u,2*u,c,c);
-   A_Rect(A_PX+k+"c",x+4*u,y+7*u,2*u,2*u,c,c);
-   A_Rect(A_PX+k+"d",x+u,y+4*u,2*u,2*u,c,c);
-   A_Rect(A_PX+k+"e",x+7*u,y+4*u,2*u,2*u,c,c);
-   A_Rect(A_PX+k+"f",x+4*u,y+4*u,2*u,2*u,A_CARD,A_CARD);
-  }
-
-void A_IcoPower(string k,int x,int y,int s,color c)
-  {
-   int u=MathMax(1,s/10);
-   A_Rect(A_PX+k+"a",x+3*u,y+u,2*u,3*u,c,c);
-   A_Rect(A_PX+k+"b",x+u,y+3*u,1*u,3*u,c,c);
-   A_Rect(A_PX+k+"c",x+8*u,y+3*u,1*u,3*u,c,c);
-   A_Rect(A_PX+k+"d",x+u,y+6*u,3*u,1*u,c,c);
-   A_Rect(A_PX+k+"e",x+6*u,y+6*u,3*u,1*u,c,c);
-   A_Rect(A_PX+k+"f",x+2*u,y+8*u,2*u,1*u,c,c);
-   A_Rect(A_PX+k+"g",x+6*u,y+8*u,2*u,1*u,c,c);
-  }
-
-void A_IcoClock(string k,int x,int y,int s,color c)
-  {
-   int u=MathMax(1,s/10);
-   A_Rect(A_PX+k+"a",x+2*u,y+u,6*u,1*u,c,c);
-   A_Rect(A_PX+k+"b",x+2*u,y+8*u,6*u,1*u,c,c);
-   A_Rect(A_PX+k+"c",x+u,y+2*u,1*u,6*u,c,c);
-   A_Rect(A_PX+k+"d",x+8*u,y+2*u,1*u,6*u,c,c);
-   A_Rect(A_PX+k+"e",x+4*u,y+3*u,1*u,3*u,c,c);
-   A_Rect(A_PX+k+"f",x+5*u,y+5*u,2*u,1*u,c,c);
-  }
-
-void A_IcoVector(string kind,string key,int x,int y,int s,color clr)
-  {
-   if(kind=="wallet")        A_IcoWallet(key,x,y,s,clr);
-   else if(kind=="chart")    A_IcoChart(key,x,y,s,clr);
-   else if(kind=="arrows")   A_IcoArrows(key,x,y,s,clr);
-   else if(kind=="calendar") A_IcoCalendar(key,x,y,s,clr);
-   else if(kind=="shield")   A_IcoShield(key,x,y,s,clr);
-   else if(kind=="gear")     A_IcoGear(key,x,y,s,clr);
-   else if(kind=="power")    A_IcoPower(key,x,y,s,clr);
-   else if(kind=="clock")    A_IcoClock(key,x,y,s,clr);
-   else if(kind=="logo")
-     {
-      A_IcoShield(key,x,y,s,clr);
-      A_Dot(A_PX+key+"z",x+s/2-1,y+s/2-1,2,A_AMBER);
-     }
-  }
-
-void A_IcoBmp(string key,string file,int x,int y,int s)
-  {
-   string nm=A_PX+"ico_"+key;
-   //--- only size-matched assets are ever loaded (a 96px source scaled by MT4
-   //   turns into mud at 16px) - if absent the vector glyph below stays visible.
-   string sz=(s<=16)?"_16":"_20";
-   string rel="GoldX9Arctic\\icon_"+file+sz+".bmp";
-   string abs=TerminalInfoString(TERMINAL_DATA_PATH)+"\\MQL4\\Images\\"+rel;
-   if(!FileIsExist(abs))
-     {
-      ObjectDelete(0,nm);
-      return;
-     }
-   if(ObjectFind(0,nm)<0)
-     {
-      ObjectCreate(0,nm,OBJ_BITMAP_LABEL,0,0,0);
-      ObjectSetInteger(0,nm,OBJPROP_CORNER,CORNER_LEFT_UPPER);
-      ObjectSetInteger(0,nm,OBJPROP_BACK,false);
-      ObjectSetInteger(0,nm,OBJPROP_SELECTABLE,false);
-      ObjectSetInteger(0,nm,OBJPROP_HIDDEN,true);
-     }
-   ObjectSetInteger(0,nm,OBJPROP_XDISTANCE,x);
-   ObjectSetInteger(0,nm,OBJPROP_YDISTANCE,y);
-   ObjectSetInteger(0,nm,OBJPROP_XSIZE,s);
-   ObjectSetInteger(0,nm,OBJPROP_YSIZE,s);
-   ObjectSetString(0,nm,OBJPROP_BMPFILE,0,rel);
-   ObjectSetString(0,nm,OBJPROP_BMPFILE,1,rel);
-  }
-
-void A_Icon(string kind,string key,int x,int y,int s,color clr)
-  {
-   //--- vector glyph is always drawn (guaranteed visible, crisp at any size);
-   //   a proven size-matched bitmap is layered on top when available.
-   A_IcoVector(kind,key,x,y,s,clr);
-   if(InpUseImageSkin)
-      A_IcoBmp(key,kind,x,y,s);
-  }
-
-//+------------------------------------------------------------------+
-//| HEADER BAR (mockup #10): logo + LIVE | clock | TF chip + MAGIC   |
-//+------------------------------------------------------------------+
-void Ax_Header(int x,int y,int w)
-  {
-   bool halted=(m_daily_halted||m_total_halted);
-   A_Rect(A_PX+"hBg",x,y,w,56,A_PANEL,A_BORDER);
-   A_Rect(A_PX+"hAcc",x,y,w,2,A_ICE,A_ICE);
-
-   A_Rect(A_PX+"hLogoBg",x+12,y+15,26,26,A_CARD,A_BORDER);
-   A_Icon("logo","hdr",x+15,y+18,20,A_ICE_B);
-   A_Txt(A_PX+"hTitle","GOLD X9",x+48,y+19,A_WHITE,13,true,"Segoe UI");
-
-   color stc=halted?A_RED:(g_trading_stopped?A_RED:(m_user_paused?A_AMBER:A_GREEN));
-   string stt=halted?"HALTED":(g_trading_stopped?"STOPPED":(m_user_paused?"PAUSED":"LIVE"));
-   A_Rect(A_PX+"hLiveBg",x+132,y+17,74,22,C'16,32,27',stc);
-   A_Dot(A_PX+"hDot",x+141,y+25,6,stc);
-   A_Txt(A_PX+"hStat",stt,x+152,y+20,stc,9,true,"Segoe UI");
-
-   int cx=x+w/2;
-   A_Icon("clock","hdr2",cx-52,y+20,16,A_LABEL);
-   A_Txt(A_PX+"hTime",TimeToString(TimeCurrent(),TIME_SECONDS),cx-30,y+17,A_WHITE,15,true,"Consolas");
-
-   A_Rect(A_PX+"hMagBg",x+w-186,y+16,104,24,C'35,45,66',A_BORDER);
-   A_TxtC(A_PX+"hMag","MAGIC "+IntegerToString(InpMagicNumber),x+w-134,y+21,A_WHITE,9,true,"Consolas");
-   A_Rect(A_PX+"hCdBg",x+w-74,y+16,62,24,A_CARD,A_BORDER);
-   A_TxtC(A_PX+"hCd",X9PeriodLabel()+" --:--",x+w-43,y+21,A_ICE_B,9,true,"Consolas");
-  }
-
-//+------------------------------------------------------------------+
-//| KPI ROW (mockup #10): 4 clean cards, label + big value           |
-//+------------------------------------------------------------------+
-void Ax_KpiCard(string key,int x,int y,int w,int h,string lbl,string val,color vclr)
-  {
-   A_Rect(A_PX+"k_"+key,x,y,w,h,A_CARD,A_BORDER);
-   A_Txt(A_PX+"kl_"+key,lbl,x+14,y+12,A_LABEL,8,true,"Segoe UI");
-   A_Txt(A_PX+"kv_"+key,val,x+14,y+30,vclr,19,true,"Consolas");
-  }
-
-void Ax_KpiRow(int x,int y,int w,int h)
-  {
-   double balance=AccountBalance();
-   double equity=AccountEquity();
-   double floating=equity-balance;
-   double today=0.0; int tw=0,tl=0;
-   GetTodayStats(today,tw,tl);
-
-   color fclr=(floating>0.001)?A_GREEN:(floating<-0.001?A_RED:A_WHITE);
-   color tclr=(today>0.001)?A_GREEN:(today<-0.001?A_RED:A_WHITE);
-
-   int gap=10;
-   int cw=(w-3*gap)/4;
-   Ax_KpiCard("bal",x,y,cw,h,"BALANCE","$"+DoubleToString(balance,2),A_WHITE);
-   Ax_KpiCard("eq",x+cw+gap,y,cw,h,"EQUITY","$"+DoubleToString(equity,2),A_WHITE);
-   Ax_KpiCard("flt",x+2*(cw+gap),y,cw,h,"FLOATING",
-              (floating>=0.0?"+$":"-$")+DoubleToString(MathAbs(floating),2),fclr);
-   Ax_KpiCard("tdy",x+3*(cw+gap),y,cw,h,"TODAY",
-              (today>=0.0?"+$":"-$")+DoubleToString(MathAbs(today),2),tclr);
-  }
-
-//+------------------------------------------------------------------+
-//| RISK STRIP (mockup #10): DAILY DD | MAX DD, thin ice bars        |
-//+------------------------------------------------------------------+
-void Ax_RiskStrip(int x,int y,int w)
-  {
-   double equity=AccountEquity();
-   double ref_peak=MathMax(m_peak_equity,MathMax(AccountBalance(),equity));
-   double dd_d=(m_initial_daily_equity>0.0)?MathMax(0.0,((m_initial_daily_equity-equity)/m_initial_daily_equity)*100.0):0.0;
-   double dd_t=(ref_peak>0.0)?MathMax(0.0,((ref_peak-equity)/ref_peak)*100.0):0.0;
-
-   int half=w/2-12;
-   int bx1=x, bx2=x+w/2+12;
-
-   A_Txt(A_PX+"rDl","DAILY DD",bx1,y,A_LABEL,8,true,"Segoe UI");
-   A_TxtR(A_PX+"rDv",StringFormat("%.2f%% / %.2f%%",dd_d,InpMaxDailyDDPercent),bx1+half,y,A_TEXT,8,true,"Consolas");
-   A_Rect(A_PX+"rDt",bx1,y+15,half,4,A_TRACK,A_TRACK);
-   double rd=(InpMaxDailyDDPercent>0.0)?MathMin(1.0,dd_d/InpMaxDailyDDPercent):0.0;
-   color dc=(rd>=0.75)?A_RED:(rd>=0.45?A_AMBER:A_ICE);
-   int fw=(int)MathRound((half-2)*rd);
-   if(fw>0) A_Rect(A_PX+"rDf",bx1+1,y+16,MathMax(1,fw),2,dc,dc);
-   else     A_Del(A_PX+"rDf");
-
-   A_Txt(A_PX+"rTl","MAX DD",bx2,y,A_LABEL,8,true,"Segoe UI");
-   A_TxtR(A_PX+"rTv",StringFormat("%.2f%% / %.2f%%",dd_t,InpMaxTotalDDPercent),bx2+half,y,A_TEXT,8,true,"Consolas");
-   A_Rect(A_PX+"rTt",bx2,y+15,half,4,A_TRACK,A_TRACK);
-   double rt=(InpMaxTotalDDPercent>0.0)?MathMin(1.0,dd_t/InpMaxTotalDDPercent):0.0;
-   color tc=(rt>=0.75)?A_RED:(rt>=0.45?A_AMBER:A_ICE);
-   int tw2=(int)MathRound((half-2)*rt);
-   if(tw2>0) A_Rect(A_PX+"rTf",bx2+1,y+16,MathMax(1,tw2),2,tc,tc);
-   else     A_Del(A_PX+"rTf");
-  }
-
-//+------------------------------------------------------------------+
-//| BUTTON BAR (mockup #10): 10 buttons single row                   |
-//+------------------------------------------------------------------+
-void Ax_Buttons(int x,int y,int w,int h)
-  {
-   bool halted=(m_daily_halted||m_total_halted);
-   string labels[10]={"PAUSE","LEVELS","CLOSE BUY","CLOSE SELL","DEL PEND","CLOSE ALL","BE ALL","TRAIL","SAVE","REFRESH"};
-   string names[10]={"bPause","bLvls","bCBuy","bCSell","bDel","bCAll","bBE","bTrail","bSave","bRef"};
-   if(m_user_paused) labels[0]="RESUME";
-   if(halted)        { labels[0]="RESET HALT"; names[0]="bReset"; }
-
-   int gap=8;
-   int bw=(w-9*gap)/10;
-   for(int i=0;i<10;i++)
-     {
-      int bx=x+i*(bw+gap);
-      color bg=A_CARD, fg=A_TEXT, bd=A_BORDER;
-      if(i==0 && !halted)       { bg=m_user_paused?C'52,40,14':A_ICE; fg=m_user_paused?A_AMBER:A_DARKTXT; bd=m_user_paused?A_AMBER:A_ICE; }
-      if(i==0 && halted)        { bg=C'44,16,22'; fg=A_RED; bd=A_RED; }
-      if(i==1 && m_show_swing_lines) { bg=C'18,38,52'; fg=A_ICE_B; bd=A_ICE; }
-      if(i==3)                  { fg=A_RED; bd=C'70,30,40'; }
-      if(i==2)                  { fg=A_GREEN; bd=C'24,52,44'; }
-      if(i==5)                  { fg=A_WHITE; bd=C'70,30,40'; }
-      A_Btn(A_PX+names[i],labels[i],bx,y,bw,h,bg,fg,bd,8);
-     }
-  }
-
-//+------------------------------------------------------------------+
-//| STRATEGY TILES (mockup #10 style): name + BUY/SELL/PEND/WAIT +   |
-//| ENTRY / SL / TP row. 9 strategies -> 3x3 grid.                   |
-//+------------------------------------------------------------------+
-void Ax_Tile(string key,int x,int y,int w,int h,int idx)
-  {
-   string names[9]={"D1 HEAVY","D1 MID","D1 FAST","H4 BREAK","H1 WIDE","H1 MID","H1 TIGHT","H1 SCALP","M15 BASE"};
-   bool active=m_strategies[idx].active;
-
-   CollectStrategyOrders(idx);
-   bool has_buy=false,has_sell=false,has_pend=false;
-   for(int o=0;o<g_ord_n;o++)
-     {
-      if(g_ord_market[o] && g_ord_side[o]=="BUY")  has_buy=true;
-      if(g_ord_market[o] && g_ord_side[o]=="SELL") has_sell=true;
-      if(!g_ord_market[o])                          has_pend=true;
-     }
-   bool open=(has_buy||has_sell);
-
-   A_Rect(A_PX+"t_"+key,x,y,w,h,open?A_CARD:A_PANEL,A_BORDER);
-   if(open)
-     {
-      color pc=(g_ord_pl[0]>0.001)?A_GREEN:(g_ord_pl[0]<-0.001?A_RED:A_ICE);
-      A_Rect(A_PX+"tb_"+key,x,y,2,h,pc,pc);
-     }
-   else A_Del(A_PX+"tb_"+key);
-
-   A_Txt(A_PX+"tn_"+key,names[idx],x+10,y+8,A_WHITE,8,true,"Segoe UI");
-   string tag=TFToString(m_strategies[idx].tf);
-   if(!active) tag="OFF";
-   A_TxtR(A_PX+"tt_"+key,tag,x+w-8,y+8,active?A_LABEL:A_RED,7,true,"Consolas");
-
-   //--- status chips BUY / SELL / PEND / WAIT
-   int cw2=(w-20-3*6)/4;
-   int cyy=y+24;
-   bool lit[4];
-   lit[0]=has_buy; lit[1]=has_sell; lit[2]=has_pend; lit[3]=active&&!open&&!has_pend;
-   color fillc[4]; color txtc[4];
-   fillc[0]=C'16,58,44';  txtc[0]=A_GREEN;
-   fillc[1]=C'58,18,26';  txtc[1]=A_RED;
-   fillc[2]=C'18,34,58';  txtc[2]=A_BLUE;
-   fillc[3]=C'52,40,14';  txtc[3]=A_AMBER;
-   string chipt[4]={"BUY","SELL","PEND","WAIT"};
-   for(int c=0;c<4;c++)
-     {
-      int cx2=x+10+c*(cw2+6);
-      color bgc=lit[c]?fillc[c]:A_CARD;
-      color bdc=lit[c]?txtc[c]:A_BORDER_D;
-      color txc=lit[c]?txtc[c]:C'70,82,100';
-      A_Rect(A_PX+"tc_"+key+IntegerToString(c),cx2,cyy,cw2,14,bgc,bdc);
-      A_TxtC(A_PX+"tct_"+key+IntegerToString(c),chipt[c],cx2+cw2/2,cyy+2,txc,6,true,"Segoe UI");
+      InpMagicNumber = 777777;
+      Print("GOLD X9 PREMIUM: stale 909090 preset detected -> Magic forced to 777777.");
      }
 
-   //--- ENTRY / SL / TP row
-   string ev="--", sv="--", tv="--";
-   if(g_ord_n>0)
-     {
-      ev=TilePx(g_ord_entry[0]);
-      sv=(g_ord_market[0]&&g_ord_trail[0])?"TSL "+TilePx(g_ord_sl[0]):TilePx(g_ord_sl[0]);
-      tv=TilePx(g_ord_tp[0]);
-     }
-   int ey=y+h-18;
-   A_Txt(A_PX+"te1_"+key,"ENTRY",x+10,ey,A_LABEL,6,true,"Segoe UI");
-   A_Txt(A_PX+"te2_"+key,ev,x+42,ey,A_TEXT,7,true,"Consolas");
-   A_Txt(A_PX+"ts1_"+key,"SL",x+w/2-8,ey,A_LABEL,6,true,"Segoe UI");
-   A_Txt(A_PX+"ts2_"+key,sv,x+w/2+8,ey,A_TEXT,7,true,"Consolas");
-   A_Txt(A_PX+"tt1_"+key,"TP",x+w-64,ey,A_LABEL,6,true,"Segoe UI");
-   A_Txt(A_PX+"tt2_"+key,tv,x+w-48,ey,A_TEXT,7,true,"Consolas");
+   PU_Init();
+   EventSetTimer(1);
+   PU_TickCountdown();
+   PU_Render();
   }
 
-void Ax_Tiles(int x,int y,int w,int h)
-  {
-   int gap=10;
-   int cw=(w-2*gap)/3;
-   int ch=(h-2*gap)/3;
-   for(int i=0;i<9;i++)
-     {
-      int r=i/3, c=i%3;
-      Ax_Tile(IntegerToString(i),x+c*(cw+gap),y+r*(ch+gap),cw,ch,i);
-     }
-  }
-
-//+------------------------------------------------------------------+
-//| SETTINGS BLOCK (mockup #10): 3 sliders + STOP TRADING switch     |
-//+------------------------------------------------------------------+
-void Ax_Slider(string key,int x,int y,int w,string lbl,string val,double pct)
-  {
-   A_Txt(A_PX+"sl_"+key,lbl,x,y+2,A_LABEL,7,true,"Consolas");
-   int tx=x+30, tw=w-30-52;
-   A_Rect(A_PX+"st_"+key,tx,y+6,tw,3,A_TRACK,A_TRACK);
-   double p=MathMin(1.0,MathMax(0.0,pct));
-   int hx=tx+(int)MathRound((tw-8)*p);
-   A_Rect(A_PX+"sh_"+key,hx,y+2,8,10,A_ICE_B,A_ICE_B);
-   A_TxtR(A_PX+"sv_"+key,val,x+w,y+2,A_TEXT,7,true,"Consolas");
-  }
-
-void Ax_Settings(int x,int y,int w,int h)
-  {
-   A_Rect(A_PX+"setBg",x,y,w,h,A_PANEL,A_BORDER);
-   Ax_Slider("dd",x+12,y+6,w-24,"DD",StringFormat("%.0f%%",InpMaxDailyDDPercent),InpMaxDailyDDPercent/25.0);
-   Ax_Slider("hw",x+12,y+22,w-24,"HWM",StringFormat("%.0f%%",InpMaxTotalDDPercent),InpMaxTotalDDPercent/100.0);
-   Ax_Slider("lt",x+12,y+38,w-24,"LOT",
-             (InpLotSizingMethod==0)?DoubleToString(InpFixedLotSize,2):"AUTO",
-             (InpLotSizingMethod==0)?MathMin(1.0,InpFixedLotSize/0.5):0.5);
-
-   int ty=y+h-30;
-   bool stopped=g_trading_stopped;
-   A_Rect(A_PX+"bStop",x+12,ty,46,22,stopped?A_RED:C'58,18,26',A_RED);
-   A_Rect(A_PX+"bStopK",stopped?x+42:x+14,ty+3,16,16,A_WHITE,A_WHITE);
-   A_Txt(A_PX+"bStopT",stopped?"TRADING STOPPED":"STOP TRADING",x+68,ty+5,A_RED,9,true,"Segoe UI");
-  }
-
-
-//+------------------------------------------------------------------+
-//| PROFIT ANALYSER (mockup #10): stats + PER-STRATEGY + DAILY P/L   |
-//+------------------------------------------------------------------+
-void Ax_Analyser(int x,int y,int w,int h)
-  {
-   A_Rect(A_PX+"paBg",x,y,w,h,A_PANEL,A_BORDER);
-   A_Txt(A_PX+"paH","PROFIT ANALYSER",x+12,y+12,A_WHITE,10,true,"Segoe UI");
-
-   //--- direct history scan (always in sync with the account history)
-   int sc_n=0;
-   int    sc_magic[600];
-   double sc_net[600];
-   datetime sc_ct[600];
-   ArrayInitialize(sc_magic,0);
-   ArrayInitialize(sc_net,0.0);
-   ArrayInitialize(sc_ct,0);
-   int total=OrdersHistoryTotal();
-   for(int i=total-1;i>=0 && sc_n<600;i--)
-     {
-      if(!OrderSelect(i,SELECT_BY_POS,MODE_HISTORY)) continue;
-      if(OrderSymbol()!=Symbol()) continue;
-      if(OrderType()>OP_SELL) continue;
-      int mgv=OrderMagicNumber();
-      if(mgv<InpMagicNumber+1||mgv>InpMagicNumber+9) continue;
-      sc_magic[sc_n]=mgv;
-      sc_net[sc_n]=OrderProfit()+OrderSwap()+OrderCommission();
-      sc_ct[sc_n]=OrderCloseTime();
-      sc_n++;
-     }
-
-   double gp=0.0,gls=0.0,net=0.0;
-   int wins=0,losses=0;
-   for(int s2=0;s2<sc_n;s2++)
-     {
-      net+=sc_net[s2];
-      if(sc_net[s2]>=0.0) { gp+=sc_net[s2]; wins++; }
-      else { gls+=MathAbs(sc_net[s2]); losses++; }
-     }
-   int trd=wins+losses;
-   double wr=(trd>0)?100.0*(double)wins/(double)trd:0.0;
-   double pf=(gls>0.0000001)?(gp/gls):0.0;
-   double exp=(trd>0)?(net/(double)trd):0.0;
-   double maxdd=0.0,peak=0.0;
-   for(int i3=0;i3<m_eq_count;i3++)
-     {
-      if(m_eq_points[i3].equity>peak) peak=m_eq_points[i3].equity;
-      if(peak>0.0)
-        {
-         double dd=(peak-m_eq_points[i3].equity)/peak*100.0;
-         if(dd>maxdd) maxdd=dd;
-        }
-     }
-
-   //--- adaptive sizing: every block must fit at any window height
-   int set_h=84;
-   int content_top=y+32;
-   int content_bot=y+h-set_h-6;
-   int avail=content_bot-content_top;
-   bool show_daily=true;
-   int units=20;
-   int rowh=avail/units;
-   if(rowh<11 && avail/15>=11) { show_daily=false; units=15; rowh=avail/units; }
-   if(rowh<11) rowh=11;
-   if(rowh>19) rowh=19;
-   int fs=(rowh>=16)?8:7;
-
-   int ry=content_top;
-   string sLbl[5]={"NET PROFIT","WIN RATE","PROFIT FACTOR","EXPECTANCY","MAX DD"};
-   string sVal[5];
-   sVal[0]=(net>=0.0?"+$":"-$")+DoubleToString(MathAbs(net),2);
-   sVal[1]=StringFormat("%.2f%%",wr);
-   sVal[2]=StringFormat("%.2f",pf);
-   sVal[3]=(exp>=0.0?"+$":"-$")+DoubleToString(MathAbs(exp),2);
-   sVal[4]=StringFormat("%.2f%%",maxdd);
-   color sClr[5];
-   sClr[0]=(net>0.001)?A_GREEN:(net<-0.001?A_RED:A_WHITE);
-   sClr[1]=A_WHITE; sClr[2]=A_WHITE;
-   sClr[3]=(exp>0.001)?A_GREEN:(exp<-0.001?A_RED:A_WHITE);
-   sClr[4]=(maxdd>0.01)?A_RED:A_WHITE;
-   for(int s=0;s<5;s++)
-     {
-      A_Txt(A_PX+"psl"+IntegerToString(s),sLbl[s],x+12,ry+s*rowh,A_LABEL,fs,true,"Segoe UI");
-      A_TxtR(A_PX+"psv"+IntegerToString(s),sVal[s],x+w-12,ry+s*rowh,sClr[s],fs+1,true,"Consolas");
-     }
-   ry+=5*rowh;
-   A_Rect(A_PX+"paD1",x+12,ry,w-24,1,A_BORDER_D,A_BORDER_D);
-   ry+=4;
-   A_Txt(A_PX+"paS1","PER-STRATEGY",x+12,ry,A_LABEL,7,true,"Segoe UI");
-   ry+=14;
-
-   datetime today0=iTime(Symbol(),PERIOD_D1,0);
-   int col1=x+w*3/5, col2=x+w-12;
-   for(int k=0;k<9;k++)
-     {
-      int mg=InpMagicNumber+1+k;
-      double tot=0.0,tod=0.0;
-      for(int t=0;t<sc_n;t++)
-        {
-         if(sc_magic[t]!=mg) continue;
-         tot+=sc_net[t];
-         if(sc_ct[t]>=today0) tod+=sc_net[t];
-        }
-      color c1=(tod>0.001)?A_GREEN:(tod<-0.001?A_RED:A_LABEL);
-      color c2=(tot>0.001)?A_GREEN:(tot<-0.001?A_RED:A_LABEL);
-      A_Txt(A_PX+"pss"+IntegerToString(k),"S"+IntegerToString(k+1),x+12,ry,A_LABEL,fs,true,"Consolas");
-      A_TxtR(A_PX+"pst"+IntegerToString(k),(tod>=0.0?"+$":"-$")+DoubleToString(MathAbs(tod),2),col1,ry,c1,fs,true,"Consolas");
-      A_TxtR(A_PX+"psu"+IntegerToString(k),(tot>=0.0?"+$":"-$")+DoubleToString(MathAbs(tot),2),col2,ry,c2,fs,true,"Consolas");
-      ry+=rowh;
-     }
-
-   if(show_daily)
-     {
-      ry+=2;
-      A_Rect(A_PX+"paD2",x+12,ry,w-24,1,A_BORDER_D,A_BORDER_D);
-      ry+=4;
-      A_Txt(A_PX+"paS2","DAILY P/L",x+12,ry,A_LABEL,7,true,"Segoe UI");
-      ry+=14;
-
-      int dayid[12]; double dgp[12]; double dgl[12]; double dnet[12]; int dn=0;
-      ArrayInitialize(dayid,0);
-      ArrayInitialize(dgp,0.0);
-      ArrayInitialize(dgl,0.0);
-      ArrayInitialize(dnet,0.0);
-      for(int t2=0;t2<sc_n;t2++)
-        {
-         int id=TimeYear(sc_ct[t2])*10000+TimeMonth(sc_ct[t2])*100+TimeDay(sc_ct[t2]);
-         int f=-1;
-         for(int q=0;q<dn;q++) if(dayid[q]==id) { f=q; break; }
-         if(f<0)
-           {
-            if(dn>=12) continue;
-            f=dn; dayid[f]=id; dgp[f]=0.0; dgl[f]=0.0; dnet[f]=0.0; dn++;
-           }
-         if(sc_net[t2]>=0.0) dgp[f]+=sc_net[t2]; else dgl[f]+=sc_net[t2];
-         dnet[f]+=sc_net[t2];
-        }
-      for(int a=0;a<dn-1;a++)
-         for(int b2=a+1;b2<dn;b2++)
-            if(dayid[b2]>dayid[a])
-              {
-               int ti=dayid[a]; dayid[a]=dayid[b2]; dayid[b2]=ti;
-               double tg=dgp[a]; dgp[a]=dgp[b2]; dgp[b2]=tg;
-               tg=dgl[a]; dgl[a]=dgl[b2]; dgl[b2]=tg;
-               tg=dnet[a]; dnet[a]=dnet[b2]; dnet[b2]=tg;
-              }
-      int ca=x+12+(w-24)/3, cb=x+12+2*(w-24)/3, cc=x+w-12;
-      for(int r=0;r<4;r++)
-        {
-         if(r<dn)
-           {
-            A_TxtR(A_PX+"pdg"+IntegerToString(r),"$"+DoubleToString(dgp[r],2),ca,ry,A_GREEN,fs,true,"Consolas");
-            A_TxtR(A_PX+"pdl"+IntegerToString(r),"-$"+DoubleToString(MathAbs(dgl[r]),2),cb,ry,A_RED,fs,true,"Consolas");
-            color nc2=(dnet[r]>0.001)?A_GREEN:(dnet[r]<-0.001?A_RED:A_LABEL);
-            A_TxtR(A_PX+"pdn"+IntegerToString(r),(dnet[r]>=0.0?"+$":"-$")+DoubleToString(MathAbs(dnet[r]),2),cc,ry,nc2,fs,true,"Consolas");
-           }
-         else
-           {
-            A_TxtR(A_PX+"pdg"+IntegerToString(r),"--",ca,ry,C'60,72,90',fs,false,"Consolas");
-            A_TxtR(A_PX+"pdl"+IntegerToString(r),"--",cb,ry,C'60,72,90',fs,false,"Consolas");
-            A_TxtR(A_PX+"pdn"+IntegerToString(r),"--",cc,ry,C'60,72,90',fs,false,"Consolas");
-           }
-         ry+=rowh;
-        }
-     }
-
-   Ax_Settings(x+10,y+h-set_h,w-20,set_h);
-  }
-
-
-//+------------------------------------------------------------------+
-//| EQUITY CURVE (mockup #10): hero panel with raster gradient       |
-//+------------------------------------------------------------------+
-int AxWindowSeconds()
-  {
-   switch(m_ax_tf_sel)
-     {
-      case 0:  return 3600;
-      case 1:  return 18000;
-      case 2:  return 54000;
-      case 3:  return 108000;
-      case 4:  return 216000;
-      case 5:  return 864000;
-      case 6:  return 2592000;
-      case 7:  return 12096000;
-      default: return 0;
-     }
-  }
-
-//--- stride-aware raster helpers (canvas = m_ax_eq_w x m_ax_eq_h) ---
-void AxPx(int px,int py,uint argb)
-  {
-   if(px<0||px>=m_ax_eq_w||py<0||py>=m_ax_eq_h) return;
-   m_eq_pixels[py*m_ax_eq_w+px]=argb;
-  }
-
-void AxBlend(int px,int py,int r,int g,int b,int alpha)
-  {
-   if(px<0||px>=m_ax_eq_w||py<0||py>=m_ax_eq_h) return;
-   if(alpha<=0) return;
-   if(alpha>255) alpha=255;
-   int idx=py*m_ax_eq_w+px;
-   uint dst=m_eq_pixels[idx];
-   uint dr=(dst>>16)&0xFF;
-   uint dg=(dst>>8)&0xFF;
-   uint db=dst&0xFF;
-   uint a=(uint)alpha, inv=255-a;
-   uchar nr=(uchar)(((uint)r*a+dr*inv)/255);
-   uchar ng=(uchar)(((uint)g*a+dg*inv)/255);
-   uchar nb=(uchar)(((uint)b*a+db*inv)/255);
-   m_eq_pixels[idx]=EqMakeARGB(255,nr,ng,nb);
-  }
-
-void AxClear(uint argb)
-  {
-   int total=ArraySize(m_eq_pixels);
-   for(int p=0;p<total;p++) m_eq_pixels[p]=argb;
-  }
-
-void AxLine(int x0,int y0,int x1,int y1,uint argb,int thick)
-  {
-   int dx=MathAbs(x1-x0), dy=MathAbs(y1-y0);
-   int sx=(x0<x1)?1:-1, sy=(y0<y1)?1:-1;
-   int err=dx-dy;
-   if(thick<1) thick=1;
-   while(true)
-     {
-      for(int tx=0;tx<thick;tx++)
-         for(int ty=0;ty<thick;ty++)
-            AxPx(x0+tx,y0+ty,argb);
-      if(x0==x1 && y0==y1) break;
-      int e2=2*err;
-      if(e2>-dy) { err-=dy; x0+=sx; }
-      if(e2<dx)  { err+=dx; y0+=sy; }
-     }
-  }
-
-void Ax_EqRaster(int x,int y,int w,int h)
-  {
-   if(w<40||h<30) return;
-   //--- fixed 462x168 canvas: same buffer layout + same ResourceCreate call as the
-   //   proven original raster; the bitmap is scaled up to the panel body.
-   int CW=EQ_BMP_W, CH=EQ_BMP_H;
-   m_ax_eq_w=CW; m_ax_eq_h=CH;
-   if(ArraySize(m_eq_pixels)<CW*CH)
-      ArrayResize(m_eq_pixels,CW*CH);
-
-   uint bg_c=EqMakeARGB(255,24,30,42);
-   uint bd_c=EqMakeARGB(255,43,56,82);
-   uint grid_c=EqMakeARGB(255,32,42,62);
-   uint line_c=EqMakeARGB(255,168,212,240);
-   AxClear(bg_c);
-   AxLine(0,0,CW-1,0,bd_c,1);
-   AxLine(0,CH-1,CW-1,CH-1,bd_c,1);
-   AxLine(0,0,0,CH-1,bd_c,1);
-   AxLine(CW-1,0,CW-1,CH-1,bd_c,1);
-   for(int g=1;g<=3;g++)
-      AxLine(1,CH*g/4,CW-2,CH*g/4,grid_c,1);
-
-   //--- slice equity series by time window
-   int win=AxWindowSeconds();
-   datetime cutoff=(win>0)?(TimeCurrent()-(datetime)win):0;
-   double eqs[];
-   int n=0;
-   for(int i=0;i<m_eq_count;i++)
-     {
-      if(cutoff>0 && m_eq_points[i].time<cutoff) continue;
-      ArrayResize(eqs,n+1);
-      eqs[n]=m_eq_points[i].equity; n++;
-     }
-   if(n<2)
-     {
-      n=0;
-      for(int i2=0;i2<m_eq_count;i2++)
-        {
-         ArrayResize(eqs,n+1);
-         eqs[n]=m_eq_points[i2].equity; n++;
-        }
-     }
-
-   int pad=6;
-   int px0=pad, py0=pad, pw=CW-2*pad, ph=CH-2*pad;
-
-   if(n<2)
-     {
-      int fy=py0+ph/2;
-      AxLine(px0,fy,px0+pw,fy,EqMakeARGB(255,90,104,128),1);
-     }
-   else
-     {
-      double vmin=eqs[0], vmax=eqs[0];
-      for(int k=1;k<n;k++)
-        {
-         if(eqs[k]<vmin) vmin=eqs[k];
-         if(eqs[k]>vmax) vmax=eqs[k];
-        }
-      if(vmax-vmin<0.00001) { vmax=vmin+1.0; }
-      double padv=(vmax-vmin)*0.12;
-      vmin-=padv; vmax+=padv;
-
-      int prevx=px0, prevy=EqValToY(eqs[0],vmin,vmax,py0,ph);
-      int base=py0+ph;
-      for(int s=1;s<n;s++)
-        {
-         int cx2=px0+(int)MathRound((double)pw*(double)s/(double)(n-1));
-         int cy2=EqValToY(eqs[s],vmin,vmax,py0,ph);
-         int xa=prevx, xb=cx2, ya=prevy, yb=cy2;
-         if(xb<xa) { int tx=xa; xa=xb; xb=tx; int ty2=ya; ya=yb; yb=ty2; }
-         if(xb==xa) xb=xa+1;
-         for(int xx=xa;xx<=xb;xx++)
-           {
-            double t=(double)(xx-xa)/(double)(xb-xa);
-            int yy=(int)MathRound((double)ya+((double)yb-(double)ya)*t);
-            for(int yfill=yy;yfill<=base;yfill++)
-              {
-               double ft=(base-yy>0)?((double)(yfill-yy)/(double)(base-yy)):1.0;
-               int alpha=(int)MathRound(70.0*(1.0-ft));
-               if(alpha>0) AxBlend(xx,yfill,127,178,217,alpha);
-              }
-           }
-         AxLine(prevx,prevy,cx2,cy2,line_c,2);
-         prevx=cx2; prevy=cy2;
-        }
-     }
-
-   if(ResourceCreate(m_eq_res_name,m_eq_pixels,(uint)CW,(uint)CH,0,0,(uint)CW,COLOR_FORMAT_ARGB_NORMALIZE))
-     {
-      string bmp=A_PX+"eqBmp";
-      if(ObjectFind(0,bmp)<0)
-        {
-         ObjectCreate(0,bmp,OBJ_BITMAP_LABEL,0,0,0);
-         ObjectSetInteger(0,bmp,OBJPROP_CORNER,CORNER_LEFT_UPPER);
-         ObjectSetInteger(0,bmp,OBJPROP_BACK,false);
-         ObjectSetInteger(0,bmp,OBJPROP_SELECTABLE,false);
-         ObjectSetInteger(0,bmp,OBJPROP_HIDDEN,true);
-        }
-      ObjectSetInteger(0,bmp,OBJPROP_XDISTANCE,x);
-      ObjectSetInteger(0,bmp,OBJPROP_YDISTANCE,y);
-      ObjectSetInteger(0,bmp,OBJPROP_XSIZE,w);
-      ObjectSetInteger(0,bmp,OBJPROP_YSIZE,h);
-      ObjectSetString(0,bmp,OBJPROP_BMPFILE,0,m_eq_res_name);
-      ObjectSetString(0,bmp,OBJPROP_BMPFILE,1,m_eq_res_name);
-     }
-  }
-
-
-void Ax_EquityPanel(int x,int y,int w,int h)
-  {
-   A_Rect(A_PX+"eqBg",x,y,w,h,A_PANEL,A_BORDER);
-   double net_pl=AccountBalance()-m_eq_start_balance;
-   string vtxt; color nc;
-   if(MathAbs(net_pl)<0.005) { vtxt="$0.00"; nc=A_WHITE; }
-   else { vtxt=(net_pl>=0.0?"+$":"-$")+DoubleToString(MathAbs(net_pl),2); nc=(net_pl>0.0)?A_GREEN:A_RED; }
-   A_Txt(A_PX+"eqH","EQUITY CURVE",x+14,y+12,A_WHITE,11,true,"Segoe UI");
-   A_Txt(A_PX+"eqV",vtxt,x+152,y+12,nc,11,true,"Consolas");
-   double roi=(m_eq_start_balance>0.0)?(net_pl/m_eq_start_balance)*100.0:0.0;
-   A_Txt(A_PX+"eqR","ROI "+StringFormat("%+.2f%%",roi),x+14,y+28,A_LABEL,8,true,"Consolas");A_Txt(A_PX+"eqR","ROI "+StringFormat("%+.2f%%",roi),x+14,y+28,A_LABEL,8,true,"Consolas");
-
-   //--- TF window segmented control (mockup chips)
-   string tfl[10]={"M1","M5","M15","M30","H1","H4","D1","W1","MN","ALL"};
-   int chw=(w>820)?34:30, chh=18;
-   int sx=x+w-10-(10*chw+9*3);
-   if(sx<x+240) sx=x+240;
-   for(int i=0;i<10;i++)
-     {
-      bool sel=(m_ax_tf_sel==i);
-      A_Btn(A_PX+"bTF"+IntegerToString(i),tfl[i],sx+i*(chw+3),y+10,chw,chh,
-            sel?A_ICE:A_CARD,sel?A_DARKTXT:A_LABEL,A_BORDER,7);
-     }
-
-   int rx=x+10, ry=y+44, rw=w-20, rh=h-54;
-   Ax_EqRaster(rx,ry,rw,rh);
-  }
-
-//+------------------------------------------------------------------+
-//| COUNTDOWN (header chip) - refreshed every second                  |
-//+------------------------------------------------------------------+
-void Arctic_RenderCountdown()
-  {
-   if(ObjectFind(0,A_PX+"hTime")<0) return;
-   ObjectSetString(0,A_PX+"hTime",OBJPROP_TEXT,TimeToString(TimeCurrent(),TIME_SECONDS));
-
-   long now=(long)TimeCurrent();
-   int period_s=(int)Period()*60;
-   if(period_s<=0) period_s=60;
-   datetime bt=0;
-   if(Period()==PERIOD_W1)
-     {
-      int dow=TimeDayOfWeek(TimeCurrent());
-      int back=(dow==0)?6:(dow-1);
-      bt=TimeCurrent()-(datetime)(back*86400+(int)(now%86400));
-     }
-   else if(Period()==PERIOD_D1 || Period()==PERIOD_MN1)
-     {
-      bt=iTime(Symbol(),Period(),0);
-      int approx=(Period()==PERIOD_D1)?86400:2592000;
-      if(bt<=0) bt=(datetime)(now-(now%approx));
-     }
-   else
-      bt=(datetime)(now-(now%period_s));
-
-   int left=period_s-(int)(TimeCurrent()-bt);
-   if(bt<=0) left=0;
-   if(left<0) left=0;
-   if(left>period_s) left=period_s;
-   string txt;
-   if(period_s>=3600) txt=StringFormat("%02d:%02d:%02d",left/3600,(left%3600)/60,left%60);
-   else               txt=StringFormat("%02d:%02d",left/60,left%60);
-   bool hot=(left<=60);
-   if(ObjectFind(0,A_PX+"hCd")>=0)
-     {
-      ObjectSetString(0,A_PX+"hCd",OBJPROP_TEXT,X9PeriodLabel()+" "+txt);
-      ObjectSetInteger(0,A_PX+"hCd",OBJPROP_COLOR,hot?A_RED:A_ICE_B);
-     }
-   ChartRedraw(0);
-  }
-
-
-//+------------------------------------------------------------------+
-//| RENDER ALL - mockup #10 layout: header / KPI / risk / hero curve  |
-//| + analyser / 3x3 tiles / button bar                              |
-//+------------------------------------------------------------------+
 void Arctic_RenderAll()
   {
-   Arctic_CleanOnce();
-   int W=(int)ChartGetInteger(0,CHART_WIDTH_IN_PIXELS,0);
-   int H=(int)ChartGetInteger(0,CHART_HEIGHT_IN_PIXELS,0);
-   if(W<800) W=1280;
-   if(H<500) H=760;
-
-   int M=12;
-   int head_h=56;
-   int kpi_h=(H>=720)?84:72;
-   int risk_h=36;
-   int btn_h=36;
-
-   //--- full-bleed backdrop (mockup #10 shows a solid dark canvas)
-   A_Rect(A_PX+"bg",0,0,W,H,A_BG,A_BG);
-
-   Ax_Header(0,0,W);
-
-   int y=head_h+10;
-   Ax_KpiRow(M,y,W-2*M,kpi_h);
-   y+=kpi_h+10;
-   Ax_RiskStrip(M,y,W-2*M);
-   y+=risk_h+12;
-
-   int btn_y=H-12-btn_h;
-   int main_bot=btn_y-12;
-   int main_h=main_bot-y;
-
-   int pa_w=W*22/100;
-   if(pa_w<250) pa_w=250;
-   if(pa_w>360) pa_w=360;
-   int left_w=W-2*M-pa_w-12;
-
-   int eq_h=main_h*44/100;
-   if(eq_h<120) eq_h=120;
-   if(InpShowEquityPanel)
-     {
-      Ax_EquityPanel(M,y,left_w,eq_h);
-      Ax_Tiles(M,y+eq_h+10,left_w,main_h-eq_h-10);
-     }
-   else
-      Ax_Tiles(M,y,left_w,main_h);
-
-   if(InpShowProfitPanel)
-      Ax_Analyser(M+left_w+12,y,pa_w,main_h);
-
-   Ax_Buttons(M,btn_y,left_w,btn_h);
-
-   Arctic_RenderCountdown();
+   if(IsTesting() && !IsVisualMode()) return;   // no GUI work in pure optimisation
+   PU_Render();
+   //--- keep the native plot framed inside the bezel after every rebuild
+   ApplyPremiumChartFraming();
    ChartRedraw(0);
   }
 
-//+------------------------------------------------------------------+
-//| LEGACY WIPE - remove every old drawing before rendering          |
-//+------------------------------------------------------------------+
-void Arctic_CleanOnce()
+void Arctic_RenderCountdown()
   {
-   if(g_arctic_wiped) return;
-   g_arctic_wiped=true;
-   ObjectsDeleteAll(0,A_PX);
-   ObjectsDeleteAll(0,"GUI_");
-   ObjectsDeleteAll(0,"EQ_");
-   ObjectsDeleteAll(0,"PA_");
-   ObjectsDeleteAll(0,"CD_");
-   ObjectsDeleteAll(0,"H9_");
-   ObjectsDeleteAll(0,"X9_");
-   ObjectsDeleteAll(0,"SKIN_");
-   ObjectsDeleteAll(0,"DASH_");
+   PU_TickCountdown();
+   if(!g_pu_built) return;
+
+   double s = g_pu_s;
+   int r[4];
+   ArrayCopy(r, L_tele);
+   int cfs = (int)MathRound(22 * s);
+   int adv[5] = {133,150,110,145,0};
+   int x = r[0] + (int)(12 * s);
+   for(int i = 0; i < 4; i++) x += (int)(adv[i] * s);
+
+   PU_TxtFit("telV0", TimeToString(TimeCurrent(), TIME_SECONDS),
+             r[0] + (int)(12 * s), r[1] + (int)(40 * s), PU_TXT_HI, cfs,
+             (int)((adv[0] - 12) * s), true, PU_MONO, ANCHOR_LEFT_UPPER);
+   int maxw = (r[0] + r[2] - (int)(12 * s)) - x;
+   PU_TxtFit("telV4", g_pu_cd_text, x, r[1] + (int)(40 * s), PU_TXT_HI, cfs, maxw,
+             true, PU_MONO, ANCHOR_LEFT_UPPER);
+   ChartRedraw(0);
+  }
+
+bool Arctic_HandleEvent(const int id, const long &lparam, const double &dparam, const string &sparam)
+  {
+   return PU_OnEvent(id, lparam, dparam, sparam);
   }
 
 void Arctic_CleanAllObjects()
   {
-   ObjectsDeleteAll(0,A_PX);
-   ObjectsDeleteAll(0,"GUI_");
-   ObjectsDeleteAll(0,"EQ_");
-   ObjectsDeleteAll(0,"PA_");
-   ObjectsDeleteAll(0,"CD_");
-   ObjectsDeleteAll(0,"H9_");
-   ObjectsDeleteAll(0,"X9_");
-   ObjectsDeleteAll(0,"SKIN_");
-   ObjectsDeleteAll(0,"DASH_");
+   PU_Clean();
    ChartRedraw(0);
   }
-
-//+------------------------------------------------------------------+
-//| INIT                                                               |
-//+------------------------------------------------------------------+
-void Arctic_Init()
-  {
-   g_arctic_wiped=false;
-   Arctic_CleanOnce();
-   if(!IsTesting() && !IsOptimization() && GlobalVariableCheck(m_gv_prefix+"STOP"))
-     {
-      g_trading_stopped=(GlobalVariableGet(m_gv_prefix+"STOP")>0.5);
-      m_user_paused=g_trading_stopped;
-     }
-   if(InpMagicNumber==909090)
-     {
-      InpMagicNumber=777777;
-      Print("GOLD X9 ARCTIC: stale 909090 preset detected -> Magic forced to 777777.");
-     }
-   EventSetTimer(1);
-   ChartSetInteger(0,CHART_SHOW_DATE_SCALE,false);
-   ChartSetInteger(0,CHART_SHOW_PRICE_SCALE,false);
-   SeedEquityHistory();
-   BuildDailyProfitStats(true);
-   BuildPeriodStats(true);
-   Arctic_RenderAll();
-  }
-
-//+------------------------------------------------------------------+
-//| EVENT HANDLER                                                      |
-//+------------------------------------------------------------------+
-bool Arctic_HandleEvent(const int id,const long &lparam,const double &dparam,const string &sparam)
-  {
-   if(id!=CHARTEVENT_OBJECT_CLICK)
-      return false;
-   if(StringFind(sparam,A_PX)!=0)
-      return false;
-
-   //--- master STOP TRADING switch (pill + label)
-   if(sparam==A_PX+"bStop" || sparam==A_PX+"bStopT" || sparam==A_PX+"bStopK")
-     {
-      g_trading_stopped=!g_trading_stopped;
-      m_user_paused=g_trading_stopped;
-      if(!IsTesting() && !IsOptimization())
-         GlobalVariableSet(m_gv_prefix+"STOP",g_trading_stopped?1.0:0.0);
-      ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
-      Print(g_trading_stopped?"GOLD X9 ARCTIC: TRADING STOPPED by user (settings)."
-                             :"GOLD X9 ARCTIC: TRADING RESUMED by user (settings).");
-      Arctic_RenderAll();
-      return true;
-     }
-   if(sparam==A_PX+"bPause")
-     {
-      m_user_paused=!m_user_paused;
-      ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
-      Print(m_user_paused?"GOLD X9 ARCTIC: TRADING PAUSED.":"GOLD X9 ARCTIC: TRADING RESUMED.");
-      Arctic_RenderAll();
-      return true;
-     }
-   if(sparam==A_PX+"bLvls")
-     {
-      m_show_swing_lines=!m_show_swing_lines;
-      ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
-      if(!m_show_swing_lines) ObjectsDeleteAll(0,SWING_PREFIX);
-      else RenderSwingLines();
-      Arctic_RenderAll();
-      return true;
-     }
-   if(sparam==A_PX+"bCBuy")
-     {
-      ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
-      ClosePositionsByType(OP_BUY);
-      SyncClosedTradeEquityCurve(true);
-      Arctic_RenderAll();
-      return true;
-     }
-   if(sparam==A_PX+"bCSell")
-     {
-      ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
-      ClosePositionsByType(OP_SELL);
-      SyncClosedTradeEquityCurve(true);
-      Arctic_RenderAll();
-      return true;
-     }
-   if(sparam==A_PX+"bDel")
-     {
-      ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
-      DeleteAllPendingOrders();
-      Arctic_RenderAll();
-      return true;
-     }
-   if(sparam==A_PX+"bCAll")
-     {
-      ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
-      CloseAllPositionsAndOrders();
-      SyncClosedTradeEquityCurve(true);
-      Print("GOLD X9 ARCTIC: CLOSE ALL executed.");
-      Arctic_RenderAll();
-      return true;
-     }
-   if(sparam==A_PX+"bBE")
-     {
-      ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
-      ApplyBreakevenAll();
-      Arctic_RenderAll();
-      return true;
-     }
-   if(sparam==A_PX+"bTrail")
-     {
-      ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
-      ApplyTrailingAll();
-      Arctic_RenderAll();
-      return true;
-     }
-   if(sparam==A_PX+"bSave")
-     {
-      ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
-      GenerateBacktestHtmlReport(true);
-      return true;
-     }
-   if(sparam==A_PX+"bRef")
-     {
-      ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
-      Arctic_CleanAllObjects();
-      g_arctic_wiped=true;
-      SeedEquityHistory();
-      BuildDailyProfitStats(true);
-      BuildPeriodStats(true);
-      Arctic_RenderAll();
-      return true;
-     }
-   if(sparam==A_PX+"bReset")
-     {
-      ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
-      ResetHaltAndResumeTrading();
-      g_trading_stopped=false;
-      if(!IsTesting() && !IsOptimization())
-         GlobalVariableSet(m_gv_prefix+"STOP",0.0);
-      Arctic_RenderAll();
-      return true;
-     }
-   for(int i=0;i<10;i++)
-     {
-      if(sparam==A_PX+"bTF"+IntegerToString(i))
-        {
-         m_ax_tf_sel=i;
-         ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
-         Arctic_RenderAll();
-         return true;
-        }
-     }
-   return false;
-  }
-//+------------------------------------------------------------------+
