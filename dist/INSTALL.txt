@@ -1,43 +1,82 @@
-GOLD X9 PREMIUM UI  -  BUILD r3  (2026-12-10)
-=============================================
+GOLD X9 PREMIUM v5.44 - BUILD r11
+=================================
 
-IMPORTANT: this build fixes compile errors in earlier builds. Each source file
-starts with a line that says "BUILD r3". If the file you compile does not have
-that first line, you are compiling an old copy - stop and re-extract.
+READ THIS FIRST: which file to compile
+--------------------------------------
+This ZIP ships TWO builds. Use the SINGLE FILE unless you have a reason not to.
 
-WHERE THE FILES GO
-------------------
-MetaEditor resolves   #include <Gold_X9_UI_Premium.mqh>
-against the terminal's Include folder, NOT against the folder the EA is in.
+1) RECOMMENDED - single file, no include:
 
-Right:  MQL4\Experts\Gold_X9_EA_MT4-v5.44_Arctic.mq4        (any subfolder ok)
-        MQL4\Include\Gold_X9_UI_Premium.mqh                (MUST be here)
+   Gold_X9_EA_MT4-v5.44_Arctic_SINGLE.mq4
 
-Wrong:  MQL4\Experts\New folder\MQL4\Include\...           (never read)
+   Copy it into  MQL4\Experts\New folder\  and compile that one file.
+   It contains the entire dashboard. There is NO .mqh involved, so it is
+   impossible to compile a stale UI copy - which is what caused repeated
+   "the same warnings persist" reports. One file, one MD5, no ambiguity.
 
-Find the correct root with MetaEditor:  File -> Open Data Folder
-e.g. C:\Users\<you>\AppData\Roaming\MetaQuotes\Terminal\<ID>\MQL4
+2) LEGACY - EA + include pair:
 
-INSTALL
--------
-1. MetaEditor: File -> Open Data Folder
-2. Copy Gold_X9_EA_MT4-v5.44_Arctic.mq4  ->  MQL4\Experts\
-3. Copy Gold_X9_UI_Premium.mqh           ->  MQL4\Include\      (overwrite!)
-4. In MetaEditor: right-click the .mqh in the Navigator -> Open, check line 1
-   says BUILD r3. Close that tab WITHOUT saving.
-5. Open the .mq4, press F7 (Compile).
+   Gold_X9_EA_MT4-v5.44_Arctic.mq4
+   MQL4\Include\Gold_X9_UI_Premium.mqh
 
-VERIFY YOU HAVE THE RIGHT FILE (PowerShell)
--------------------------------------------
-Run from the MQL4 folder printed by Open Data Folder:
+   Only use this if you need the include split. If you do, you MUST verify
+   the .mqh hash after extracting (see VERIFY below), and you MUST close the
+   MetaEditor tab for Gold_X9_UI_Premium.mqh WITHOUT SAVING before compiling,
+   or "Save All" will write the stale buffer back over the fresh file.
 
-   certutil -hashfile "Include\Gold_X9_UI_Premium.mqh" MD5
 
-The MD5 must be the one quoted on the download page. If it differs you are
-compiling a stale file.
+VERIFY
+------
+Run from the TERMINAL ROOT, not from the Experts folder.
+"cd" to the folder that contains MQL4\ first:
 
-COMMON TRAP
------------
-If MetaEditor already had Gold_X9_UI_Premium.mqh open when you extracted,
-the old buffer can be written back over the new file on "Save All". Close all
-tabs before extracting, or check the MD5 after.
+   cd C:\Users\DZTrader\AppData\Roaming\MetaQuotes\Terminal\50CA3DFB510CC5A8F28B48D1BF2A5702
+
+SINGLE FILE (recommended):
+   certutil -hashfile "MQL4\Experts\New folder\Gold_X9_EA_MT4-v5.44_Arctic_SINGLE.mq4" MD5
+   expected: a61e6fe23717983e36ddac83899a6101
+
+LEGACY PAIR:
+   certutil -hashfile "MQL4\Include\Gold_X9_UI_Premium.mqh" MD5
+   certutil -hashfile "MQL4\Experts\New folder\Gold_X9_EA_MT4-v5.44_Arctic.mq4" MD5
+
+See MD5SUMS.txt in this folder for the expected values.
+
+
+CHECK THE BANNER
+----------------
+Open the file in MetaEditor. LINE 1 must read:
+
+   // GOLD X9 EA v5.44 ARCTIC/PREMIUM - BUILD r11 SINGLE-FILE ...
+
+If line 1 mentions r9 or r10, you are looking at an old file. Re-extract.
+
+
+WHAT "0 errors, 3 warnings" MEANS
+---------------------------------
+Those three warnings:
+
+   possible use of uninitialized variable 'rvc'     line 2163
+   possible use of uninitialized variable 'smooth'  line 3114
+   possible use of uninitialized variable 'tmp3'    line 3118
+
+come from BUILD r9. They were fixed in r10. If you still see them with those
+EXACT line numbers, MetaEditor is compiling the OLD Gold_X9_UI_Premium.mqh.
+Line 2163 of the current file is an assignment (`rval[0] = rstat;`), which
+cannot produce that warning. Use the SINGLE FILE build to make this impossible.
+
+
+AFTER COMPILING
+---------------
+Attach the EA to an XAUUSD M15 chart. Check:
+
+  1. The dashboard should appear. If the chart works but the panel is blank,
+     the build is fine but a panel drew out of range - report it.
+
+  2. Click a dock button (e.g. Pause). The Experts tab should log:
+        GX9 click: id=1 obj='...' lparam=.. dparam=.. cache=(..)
+     If that line appears but nothing happens, send me the line.
+     If it never appears, tell me - clicks are not reaching the EA at all.
+     Set g_pu_trace_clicks = false near the top of PU_OnEvent to silence it.
+
+  3. Watch the newest candle for 30 seconds. It must grow tick by tick.

@@ -149,6 +149,29 @@ def main() -> int:
                 print(f"local array never assigned [{label}] line {line}: {name}")
                 fails += 1
 
+    # --- the single-file distribution build must be structurally identical to
+    # --- the EA+include pair. It exists so nobody ever compiles a stale
+    # --- MQL4\\Include\\ .mqh again.
+    single = ROOT / "Gold_X9_EA_MT4-v5.44_Arctic_SINGLE.mq4"
+    if single.exists():
+        sg = strip(single.read_text(encoding="utf-8", errors="replace"))
+        bal = sg.count("{") - sg.count("}")
+        par = sg.count("(") - sg.count(")")
+        print(f"single   braces={bal:+d} parens={par:+d} lines={len(sg.splitlines())}")
+        fails += (bal != 0) + (par != 0)
+        if "#include <Gold_X9_UI_Premium.mqh>" in sg:
+            print("single-file build still includes the .mqh")
+            fails += 1
+        sb = "\n".join(l for l in sg.splitlines() if not l.rstrip().endswith(";"))
+        ssigs = re.findall(
+            r"^(?:void|int|double|bool|string|long|datetime|color|uint|uchar|ushort|float)"
+            r"\s+([A-Za-z_]\w*\s*\([^)]*\))", sb, re.M)
+        ssigs = [" ".join(x.split()) for x in ssigs]
+        sdupes = {n for n in ssigs if ssigs.count(n) > 1}
+        if sdupes:
+            print("single-file duplicate definitions:", sorted(sdupes))
+            fails += 1
+
     print("\nRESULT:", "PASS" if fails == 0 else f"{fails} problem(s)")
     return 0 if fails == 0 else 1
 

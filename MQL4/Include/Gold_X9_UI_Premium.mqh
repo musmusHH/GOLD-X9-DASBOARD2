@@ -1,4 +1,4 @@
-// GOLD X9 PREMIUM UI - BUILD r10 (2026-12-10) - restored rvc/rval assignments (dashboard blank fix), initialised blur buffers
+// GOLD X9 PREMIUM UI - BUILD r11 (2026-12-10) - restored rvc/rval, init blur buffers
 // BUILD r4, you are compiling a stale copy. MD5 must be checked against dist/.
 //+------------------------------------------------------------------+
 //|                                        Gold_X9_UI_Premium.mqh    |

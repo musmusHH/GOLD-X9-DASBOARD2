@@ -587,3 +587,48 @@ local array never assigned [include] line 2155: rvc
 ```
 
 That check runs before every package from now on.
+
+## 23. BUILD r11 — ending the stale-include problem
+
+### 23.1 Proof that the reported warnings are from r9, not the current file
+
+The user reported, again:
+
+```
+possible use of uninitialized variable 'rvc'     line 2163   col 17
+possible use of uninitialized variable 'smooth'  line 3114   col 52
+possible use of uninitialized variable 'tmp3'    line 3118   col 54
+```
+
+Fingerprinted against the git history:
+
+| Commit | line 2163 | line 3114 | line 3118 |
+|---|---|---|---|
+| r9 `0b00851` | `rvc[k],rfs,...` → **col 17 is `rvc`** | `tmp3[q2] = smooth[q2]` | `acc += tmp3[q3 + kd]` |
+| r10/r11 | `rval[2] = ... "OFF";` | `if(i0 < 0) i0 = 0;` | `smooth[sx2] = ...` |
+
+Column 17 of r9's line 2163 is exactly `rvc`, matching the diagnostic
+character-for-character. r9 contained **zero** assignments to `rvc[0..2]`;
+the current file contains them. The compiler is reading an old
+`MQL4\Include\Gold_X9_UI_Premium.mqh`.
+
+Root cause: MetaEditor's open-tab buffer. "Save All" writes the stale buffer
+back over a freshly extracted `.mqh`, and a compile then reports line numbers
+that no longer exist in the shipped file. This has now cost multiple rounds.
+
+### 23.2 Fix: ship a single-file build
+
+`Gold_X9_EA_MT4-v5.44_Arctic_SINGLE.mq4` — the entire Premium UI inlined,
+**no `#include` at all**. One file, one MD5, no second file that can go stale.
+
+The include-based pair still ships for anyone who needs it, but INSTALL.txt
+now leads with the single file and explains the hashes for both.
+
+`tools/lint_mql4.py` validates both variants: brace/paren balance, no
+`#include` remaining, and no duplicate signatures in the merged file.
+
+Note on the merge: the UI file's own `{`/`}` inside the HTML report CSS string
+literals made a naive brace count report `-1`. That was a bug in my ad-hoc
+checking script, not in the code — the linter's string-aware counter reports
+`+0` for all three files. Worth recording because a false brace alarm on an
+8000-line file would have sent me hunting a non-existent syntax error.
