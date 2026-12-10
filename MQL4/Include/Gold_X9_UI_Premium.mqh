@@ -1,3 +1,5 @@
+// GOLD X9 PREMIUM UI - BUILD r3 (2026-12-10). If this line does not say
+// BUILD r3, you are compiling a stale copy. MD5 must be checked against dist/.
 //+------------------------------------------------------------------+
 //|                                        Gold_X9_UI_Premium.mqh    |
 //|  GOLD X9 - PREMIUM BLACK & GOLD TERMINAL UI                       |

@@ -1,35 +1,43 @@
-GOLD X9 — PREMIUM UI  (EA v5.44)
-================================
+GOLD X9 PREMIUM UI  -  BUILD r3  (2026-12-10)
+=============================================
 
-IMPORTANT
----------
-This has NOT been compiled in MetaEditor (no MT4 available where it was
-written). Expect to fix at most minor warnings on your first build.
-See docs/UI_DISCREPANCY_REPORT.md, section 8.
+IMPORTANT: this build fixes compile errors in earlier builds. Each source file
+starts with a line that says "BUILD r3". If the file you compile does not have
+that first line, you are compiling an old copy - stop and re-extract.
+
+WHERE THE FILES GO
+------------------
+MetaEditor resolves   #include <Gold_X9_UI_Premium.mqh>
+against the terminal's Include folder, NOT against the folder the EA is in.
+
+Right:  MQL4\Experts\Gold_X9_EA_MT4-v5.44_Arctic.mq4        (any subfolder ok)
+        MQL4\Include\Gold_X9_UI_Premium.mqh                (MUST be here)
+
+Wrong:  MQL4\Experts\New folder\MQL4\Include\...           (never read)
+
+Find the correct root with MetaEditor:  File -> Open Data Folder
+e.g. C:\Users\<you>\AppData\Roaming\MetaQuotes\Terminal\<ID>\MQL4
 
 INSTALL
 -------
-1. In MT4: File > Open Data Folder.
-2. Copy the two files to these exact paths:
+1. MetaEditor: File -> Open Data Folder
+2. Copy Gold_X9_EA_MT4-v5.44_Arctic.mq4  ->  MQL4\Experts\
+3. Copy Gold_X9_UI_Premium.mqh           ->  MQL4\Include\      (overwrite!)
+4. In MetaEditor: right-click the .mqh in the Navigator -> Open, check line 1
+   says BUILD r3. Close that tab WITHOUT saving.
+5. Open the .mq4, press F7 (Compile).
 
-     MQL4\Experts\Gold_X9_EA_MT4-v5.44_Arctic.mq4
-     MQL4\Include\Gold_X9_UI_Premium.mqh
+VERIFY YOU HAVE THE RIGHT FILE (PowerShell)
+-------------------------------------------
+Run from the MQL4 folder printed by Open Data Folder:
 
-   The .mqh MUST be in MQL4\Include\ -- the EA includes it by name
-   (#include <Gold_X9_UI_Premium.mqh>).
+   certutil -hashfile "Include\Gold_X9_UI_Premium.mqh" MD5
 
-3. Open MetaEditor (F4), open the .mq4, press F7.
-4. Refresh the Navigator (right-click > Refresh) and attach the EA.
-5. Chart must be at least ~1200x700 px. Live preview of the target look:
-   preview\gold_x9_premium.png
+The MD5 must be the one quoted on the download page. If it differs you are
+compiling a stale file.
 
-TUNING
-------
-The UI reads the EA's own inputs. Nothing extra to configure.
-If you want the chart background identical to the panel frame, keep
-"InpApplyChartTheme" = true (default).
-
-TRADING LOGIC
--------------
-Unchanged. Signals, lot sizing, SL/TP, trailing, break-even, money stop,
-strategy IDs and magic numbers are identical to the baseline v5.44 build.
+COMMON TRAP
+-----------
+If MetaEditor already had Gold_X9_UI_Premium.mqh open when you extracted,
+the old buffer can be written back over the new file on "Save All". Close all
+tabs before extracting, or check the MD5 after.
