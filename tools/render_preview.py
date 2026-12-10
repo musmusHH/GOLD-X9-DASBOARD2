@@ -316,7 +316,7 @@ def draw_chart(c, img, L, S, D):
        px(16, S), TXT_HI, 700)
     x2 = ch.x + px(46, S) + TxtW(f"{D['symbol']} - {D['tf']}", px(16, S), 700) + px(12, S)
     c.vline(x2, ch.y + px(11, S), ch.y + px(29, S), (86, 82, 72), 200)
-    Tx(img, (x2 + px(12, S), ch.y + hdr // 2 - px(8, S)), "Gold X9 Simulator",
+    Tx(img, (x2 + px(12, S), ch.y + hdr // 2 - px(8, S)), "Demo Account",
        px(15, S), TXT, 500)
 
     bx = ch.r - px(14, S)

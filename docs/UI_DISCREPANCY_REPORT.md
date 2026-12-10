@@ -302,3 +302,49 @@ The preview renderer (`tools/gx9_ui.py`, `tools/render_preview.py`,
 `tools/gx9_icons.py`) was changed in lockstep, so
 `preview/gold_x9_premium.png` and `preview/gold_x9_premium_1280.png` are
 generated from the same geometry the EA uses.
+
+## 18. BUILD r6 — statistics not loading, chart axes
+
+### 18.1 Statistics showed 0 while the equity curve was alive
+
+This was one bug, and it explains the contradiction in the screenshot: a
+healthy equity curve beside a panel reading `Total Trades 0 / Win Rate --`.
+
+`OnInit()` called `SeedEquityHistory()` **before** `Arctic_Init()`:
+
+```
+552:  SeedEquityHistory();   // scans history for magic 909091..909099
+560:  Arctic_Init();         // <- rewrites InpMagicNumber 909090 -> 777777
+```
+
+The curve was therefore seeded with `909090` and found the real trades, while
+every panel downstream (`GetAllTimeStats`, `BuildPeriodStats`,
+`CollectStrategyOrders`, `GetTodayStats`) filtered for `777778..777786` and
+matched nothing. Nothing was wrong with the history — the two halves of the
+dashboard were asking for different orders.
+
+Secondary damage: `m_gv_prefix` was built at line 540 with `777777` while the
+daily/peak baselines had been persisted under `909090`, so `Total DD -2.05%`
+survived from a stale HWM while today's figures read zero.
+
+Fix: the magic is resolved once, by `ResolveMagicNumber()`, **before**
+`m_gv_prefix` is built and before `SeedEquityHistory()`. The default is now
+`909090`, matching the MagmaWarRoom lineage, so existing closed trades are
+counted rather than orphaned.
+
+### 18.2 Chart axes
+
+- Price ticks were formatted with `DoubleToString(p,Digits)`. Gold is 3-digit,
+  so the ruler printed `3800.000` — 8 glyphs in a 48 px strip, clipped by the
+  panel edge. Decimals now follow the tick step (0/1/2/3 dp) and a 13 px
+  collision guard skips labels that would overlap.
+- The time axis sampled a hardcoded `MathMin(120, Bars-1)` window and then
+  culled anything outside the plot. On a chart zoomed out further than 120
+  bars, three of the four samples survived the sample but failed the cull,
+  leaving a single lonely `2026.12.09 13:45` at the right edge. The range now
+  comes from `CHART_FIRST_VISIBLE_BAR` / `CHART_VISIBLE_BARS`, so the four
+  labels span the plot that is actually on screen.
+- The chart subtitle was a hardcoded `"Gold X9 Simulator"`, which made a
+  working price panel look like a fake widget. It now reads
+  `Demo Account` / `Live Account` / `Visual Tester` from `IsDemo()` and
+  `IsTesting()`.

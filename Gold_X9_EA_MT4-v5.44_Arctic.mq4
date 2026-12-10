@@ -1,4 +1,4 @@
-// GOLD X9 EA v5.44 ARCTIC/PREMIUM - BUILD r5 (2026-12-10)
+// GOLD X9 EA v5.44 ARCTIC/PREMIUM - BUILD r6 (2026-12-10) - magic resolved before history scan
 //+------------------------------------------------------------------+
 //|                        Gold_X9_EA_MT4-v5.44_Arctic.mq4           |
 //|                                    Copyright 2026, Gold X9 System |
@@ -9,7 +9,7 @@
 #property version   "5.44"
 #property strict
 #property description "Gold X9 Multi-Strategy Breakout EA for MetaTrader 4"
-#property description "BUILD 5.44 - ARCTIC MINIMAL dashboard (Model #10), STOP TRADING switch, MAGIC 777777"
+#property description "BUILD 5.44 - ARCTIC MINIMAL dashboard (Model #10), STOP TRADING switch, MAGIC 909090"
 
 //--- Enums
 enum ENUM_LOT_SIZING
@@ -139,7 +139,7 @@ extern color            InpCountdownBgColor    = C'18,22,31';    // Countdown Bo
 extern color            InpCountdownTextColor  = C'168,212,240'; // Countdown Digits Color (#A8D4F0)
 
 extern string           InpHeader1             = "=== 1. Trade Setup ===";
-extern int              InpMagicNumber         = 777777;         // EA Base Magic Number (ARCTIC UI)
+extern int              InpMagicNumber         = 909090;         // EA Base Magic Number (ARCTIC UI)
 extern string           InpTradeComment        = "Gold_X9_MT4";    // Order Comment
 extern double           InpMaxSpreadPoints     = 100.0;          // Max Allowed Spread (Points)
 extern int              InpSlippagePoints      = 30;             // Max Slippage (Points)
@@ -515,6 +515,33 @@ void EnforceMoneyStop()
 //+------------------------------------------------------------------+
 //| Expert initialization function                                   |
 //+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
+//| Magic Resolution - MUST run before SeedEquityHistory()           |
+//|                                                                  |
+//| The equity curve is seeded from closed history, and every table   |
+//| (KPIs, period stats, strategy rows, open trades) filters that same |
+//| magic range. They must agree on the number BEFORE the first scan.  |
+//| This used to live inside Arctic_Init(), i.e. AFTER                 |
+//| SeedEquityHistory(), and rewrote 909090 -> 777777 on the way.      |
+//| Result: a live equity curve next to a panel reading 0 trades.      |
+//+------------------------------------------------------------------+
+void ResolveMagicNumber()
+  {
+   //--- The MagmaWarRoom lineage wrote its history under magic 909090 (+1..+9).
+   //--- This build defaults to that same number so the Profit Analyzer and the
+   //--- equity curve read the SAME closed trades. Do NOT silently substitute a
+   //--- different magic here: the curve is seeded from history, and if the
+   //--- statistics used a different number than the curve the account would
+   //--- show a live curve beside a table of zeros - which is exactly the bug
+   //--- this function used to cause by rewriting the magic AFTER the scan.
+   if(InpMagicNumber <= 0 || InpMagicNumber > 2000000)
+     {
+      Print("GOLD X9 PREMIUM: invalid magic ", InpMagicNumber,
+            " -> using 909090.");
+      InpMagicNumber = 909090;
+     }
+  }
+
 int OnInit()
   {
    MathSrand((uint)(GetTickCount() + AccountNumber() + InpMagicNumber));
@@ -536,6 +563,13 @@ int OnInit()
       Print("  -> ", TerminalInfoString(TERMINAL_DATA_PATH), "\\MQL4\\Files\\");
       Print("  -> ", TerminalInfoString(TERMINAL_COMMONDATA_PATH), "\\Files\\");
      }
+
+   //--- IMPORTANT: resolve the magic BEFORE anything reads history or builds
+   //--- the global-variable prefix. This used to live in Arctic_Init(), which
+   //--- runs AFTER SeedEquityHistory(); the curve was therefore seeded with
+   //--- the OLD magic and drew real trades, while every panel downstream used
+   //--- the NEW magic and matched nothing (0 trades, 0.0% win rate).
+   ResolveMagicNumber();
 
    m_gv_prefix        = StringFormat("GX9_%d_%s_%d_", AccountNumber(), Symbol(), InpMagicNumber);
    m_eq_res_name      = "::GoldX9_Eq_" + IntegerToString(ChartID()) + "_" + IntegerToString(InpMagicNumber);
@@ -3912,12 +3946,6 @@ void Arctic_Init()
    if(!IsTesting() && !IsOptimization() && GlobalVariableCheck(m_gv_prefix + "STOP"))
       g_trading_stopped = (GlobalVariableGet(m_gv_prefix + "STOP") > 0.5);
    m_user_paused = g_trading_stopped;
-
-   if(InpMagicNumber == 909090)
-     {
-      InpMagicNumber = 777777;
-      Print("GOLD X9 PREMIUM: stale 909090 preset detected -> Magic forced to 777777.");
-     }
 
    PU_Init();
    EventSetTimer(1);

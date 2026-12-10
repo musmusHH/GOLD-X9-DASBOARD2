@@ -1,4 +1,4 @@
-// GOLD X9 PREMIUM UI - BUILD r5 (2026-12-10) - fill window height, dock fit, zero-state, eq axis
+// GOLD X9 PREMIUM UI - BUILD r6 (2026-12-10) - visible-range axes, honest chart label, axis decimals
 // BUILD r4, you are compiling a stale copy. MD5 must be checked against dist/.
 //+------------------------------------------------------------------+
 //|                                        Gold_X9_UI_Premium.mqh    |
@@ -1884,7 +1884,11 @@ void PU_DrawChart(double s)
    //--- the legend must never reach the Replay pill
    int symmax = L_replay[0] - (int)(10 * s) - x2;
    if(symmax < (int)(60 * s)) symmax = (int)(60 * s);
-   PU_TxtFit("chartTitle","Gold X9 Simulator",x2,r[1] + hdr / 2 - (int)(10 * s),
+   //--- honest label: this is the live chart, not a simulator. The old
+   //--- hardcoded "Gold X9 Simulator" made a working price panel look fake.
+   string chart_sub = IsTesting() ? (IsVisualMode() ? "Visual Tester" : "Strategy Tester")
+                                  : (IsDemo() ? "Demo Account" : "Live Account");
+   PU_TxtFit("chartTitle",chart_sub,x2,r[1] + hdr / 2 - (int)(10 * s),
              PU_TXT,(int)MathRound(15 * s),symmax,false,PU_FONT,ANCHOR_LEFT_UPPER);
    PU_Txt("replayTxt","Replay",L_replay[0] + (int)(27 * s),L_replay[1] + (int)(5 * s),PU_TXT_HI,
           (int)MathRound(13 * s),true,PU_FONT);
@@ -3449,39 +3453,70 @@ void PU_DrawPriceAxis(double s)
 
    int fs = (int)MathRound(11.5 * s);
    if(fs < 8) fs = 8;
+   //--- decimals follow the tick step, never the raw Digits. Gold quotes are
+   //--- 3-digit, so DoubleToString(p,Digits) printed "3800.000" - 8 glyphs
+   //--- that overflowed the 62*s ruler and were clipped by the panel edge.
+   int pd = 0;
+   if(step < 1.0)   pd = 1;
+   if(step < 0.1)   pd = 2;
+   if(step < 0.01)  pd = 3;
    double first = MathCeil(lo / step) * step;
    int k = 0;
+   int last_y = -1000;
    for(double p = first; p <= hi && k < 12; p += step)
      {
       int x = 0, y = 0;
       if(!ChartTimePriceToXY(0,0,Time[0],p,x,y)) continue;
       if(y < y_top + 6 || y > y_bot - 8) continue;
+      //--- same 13px collision guard the equity curve uses
+      if(MathAbs(y - last_y) < 13) continue;
+      last_y = y;
       int rel = y - y_top;
-      PU_TxtA("axP" + IntegerToString(k),DoubleToString(p,Digits),
-              L_axis[0] + L_axis[2] - (int)MathRound(8 * s),rel - (int)MathRound(7 * s),
+      PU_TxtA("axP" + IntegerToString(k),DoubleToString(p,pd),
+              L_axis[0] + L_axis[2] - (int)MathRound(7 * s),rel - (int)MathRound(7 * s),
               PU_TXT_MUT,fs,false,PU_MONO,ANCHOR_RIGHT_UPPER);
       k++;
      }
    for(int c = k; c < 12; c++) ObjectDelete(0,PU_PFX + "t_axP" + IntegerToString(c));
 
-   //--- time axis under the plot
+   //--- time axis under the plot -------------------------------------
+   //--- The old code sampled a hardcoded 120-bar window. On a chart zoomed
+   //--- out further than that, three of the four samples were still valid but
+   //--- the cull test threw them away, leaving a single lonely timestamp.
+   //--- Derive the range from what the chart actually shows instead.
+   int first_vis = (int)ChartGetInteger(0,CHART_FIRST_VISIBLE_BAR,0);
+   int vis_bars  = (int)ChartGetInteger(0,CHART_VISIBLE_BARS,0);
+   if(vis_bars < 2 || first_vis < 1)
+     {
+      first_vis = MathMax(1,MathMin(300,Bars - 1));
+      vis_bars  = MathMin(Bars,first_vis + 1);
+     }
+   if(first_vis > Bars - 1) first_vis = Bars - 1;
    int ty = y_bot;
    int n_t = 4;
+   int drawn = 0;
    for(int t = 0; t < n_t; t++)
      {
-      int span = MathMin(120,Bars - 1);
-      if(span < 1) span = 1;
-      int idx = (int)((double)t / (double)(n_t - 1) * (double)span);
+      //--- left edge is first_vis, right edge is first_vis - (vis_bars - 1)
+      int idx = first_vis - (int)((double)(vis_bars - 1) * (double)t / (double)(n_t - 1) + 0.5);
+      if(idx < 0) idx = 0;
+      if(idx > Bars - 1) idx = Bars - 1;
       datetime tt = Time[idx];
       int x2 = 0, y2 = 0;
       if(!ChartTimePriceToXY(0,0,tt,Close[idx],x2,y2)) continue;
-      if(x2 < L_plot[0] + 4 || x2 > x_plot_r - 60) continue;
+      if(x2 < L_plot[0] - 2 || x2 > x_plot_r + 2) continue;
       ENUM_ANCHOR_POINT an = (t == 0) ? ANCHOR_LEFT_UPPER
                                      : ((t == n_t - 1) ? ANCHOR_RIGHT_UPPER : ANCHOR_UPPER);
-      PU_TxtA("axT" + IntegerToString(t),TimeToString(tt,TIME_DATE | TIME_MINUTES),
-              x2,ty + (int)MathRound(6 * s),PU_TXT_MUT,(int)MathRound(11.5 * s),false,
-              PU_FONT,an);
+      int maxw = (int)((double)L_plot[2] / 3.0 - 4.0 * s);
+      PU_TxtFit("axT" + IntegerToString(drawn),
+                TimeToString(tt,TIME_DATE | TIME_MINUTES),
+                x2,ty + (int)MathRound(5 * s),PU_TXT_MUT,
+                (int)MathRound(11.5 * s),maxw,false,PU_FONT,an);
+      drawn++;
      }
+   for(int c2 = drawn; c2 < n_t; c2++) ObjectDelete(0,PU_PFX + "t_axT" + IntegerToString(c2));
+   //--- sweep the four slots the previous build used
+   for(int c3 = 0; c3 < 4; c3++) ObjectDelete(0,PU_PFX + "t_axT" + IntegerToString(c3));
   }
 
 #endif // GOLD_X9_UI_PREMIUM_MQH
