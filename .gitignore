@@ -1,3 +1,4 @@
+# dist/ holds the downloadable build; it is intentionally tracked
 __pycache__/
 *.pyc
 .pytest_cache/

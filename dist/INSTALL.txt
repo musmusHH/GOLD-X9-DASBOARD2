@@ -1,0 +1,35 @@
+GOLD X9 — PREMIUM UI  (EA v5.44)
+================================
+
+IMPORTANT
+---------
+This has NOT been compiled in MetaEditor (no MT4 available where it was
+written). Expect to fix at most minor warnings on your first build.
+See docs/UI_DISCREPANCY_REPORT.md, section 8.
+
+INSTALL
+-------
+1. In MT4: File > Open Data Folder.
+2. Copy the two files to these exact paths:
+
+     MQL4\Experts\Gold_X9_EA_MT4-v5.44_Arctic.mq4
+     MQL4\Include\Gold_X9_UI_Premium.mqh
+
+   The .mqh MUST be in MQL4\Include\ -- the EA includes it by name
+   (#include <Gold_X9_UI_Premium.mqh>).
+
+3. Open MetaEditor (F4), open the .mq4, press F7.
+4. Refresh the Navigator (right-click > Refresh) and attach the EA.
+5. Chart must be at least ~1200x700 px. Live preview of the target look:
+   preview\gold_x9_premium.png
+
+TUNING
+------
+The UI reads the EA's own inputs. Nothing extra to configure.
+If you want the chart background identical to the panel frame, keep
+"InpApplyChartTheme" = true (default).
+
+TRADING LOGIC
+-------------
+Unchanged. Signals, lot sizing, SL/TP, trailing, break-even, money stop,
+strategy IDs and magic numbers are identical to the baseline v5.44 build.
