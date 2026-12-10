@@ -1,4 +1,4 @@
-// GOLD X9 EA v5.44 ARCTIC/PREMIUM - BUILD r11 (2026-12-10) - crash fix
+// GOLD X9 EA v5.44 ARCTIC/PREMIUM - BUILD r12 (2026-12-10) - chart interactivity restored
 //+------------------------------------------------------------------+
 //|                        Gold_X9_EA_MT4-v5.44_Arctic.mq4           |
 //|                                    Copyright 2026, Gold X9 System |
@@ -680,6 +680,15 @@ void ApplyPremiumChartFraming()
 
    //--- the dashboard draws its own ruler, so the native one stays off
    ChartSetInteger(0, CHART_SHOW_PRICE_SCALE, false);
+
+   //--- Keep the chart itself interactive. If any dashboard object were
+   //--- selectable it would take the wheel and drag away from the chart, which
+   //--- is exactly what "I can't zoom in or out" was: BUILD r9 made the panel
+   //--- bitmaps selectable (and therefore movable). The bitmaps are
+   //--- non-selectable again and clicks are delivered by invisible OBJ_BUTTON
+   //--- hotspots, so the wheel and drag must reach the chart untouched.
+   ChartSetInteger(0, CHART_MOUSE_SCROLL, true);
+
    ChartRedraw(0);
   }
 

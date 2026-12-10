@@ -1,4 +1,4 @@
-GOLD X9 PREMIUM v5.44 - BUILD r11
+GOLD X9 PREMIUM v5.44 - BUILD r12
 =================================
 
 READ THIS FIRST: which file to compile
@@ -34,7 +34,7 @@ Run from the TERMINAL ROOT, not from the Experts folder.
 
 SINGLE FILE (recommended):
    certutil -hashfile "MQL4\Experts\New folder\Gold_X9_EA_MT4-v5.44_Arctic_SINGLE.mq4" MD5
-   expected: a61e6fe23717983e36ddac83899a6101
+   expected: d65cb873be0072e51cb11e04157efa55
 
 LEGACY PAIR:
    certutil -hashfile "MQL4\Include\Gold_X9_UI_Premium.mqh" MD5
@@ -47,9 +47,9 @@ CHECK THE BANNER
 ----------------
 Open the file in MetaEditor. LINE 1 must read:
 
-   // GOLD X9 EA v5.44 ARCTIC/PREMIUM - BUILD r11 SINGLE-FILE ...
+   // GOLD X9 EA v5.44 ARCTIC/PREMIUM - BUILD r12 SINGLE-FILE ...
 
-If line 1 mentions r9 or r10, you are looking at an old file. Re-extract.
+If line 1 mentions r9, r10 or r11, you are looking at an old file. Re-extract.
 
 
 WHAT "0 errors, 3 warnings" MEANS

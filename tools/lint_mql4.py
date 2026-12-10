@@ -149,6 +149,15 @@ def main() -> int:
                 print(f"local array never assigned [{label}] line {line}: {name}")
                 fails += 1
 
+    # --- no click hotspot may cover the chart plot window: an OBJ_BUTTON over
+    # --- the candles would eat the wheel (zoom) and drag (scroll). Every
+    # --- PU_HotCreate() source rect must come from a button layout array, never
+    # --- from L_plot.
+    for m in re.finditer(r"PU_HotCreate\([^;]*?L_plot", inc, re.S):
+        line = inc[:m.start()].count("\n") + 1
+        print("hotspot covers the plot window, line", line)
+        fails += 1
+
     # --- the single-file distribution build must be structurally identical to
     # --- the EA+include pair. It exists so nobody ever compiles a stale
     # --- MQL4\\Include\\ .mqh again.

@@ -1,4 +1,4 @@
-// GOLD X9 PREMIUM UI - BUILD r11 (2026-12-10) - restored rvc/rval, init blur buffers
+// GOLD X9 PREMIUM UI - BUILD r12 (2026-12-10) - OBJ_BUTTON hotspots, non-selectable panels
 // BUILD r4, you are compiling a stale copy. MD5 must be checked against dist/.
 //+------------------------------------------------------------------+
 //|                                        Gold_X9_UI_Premium.mqh    |
@@ -1424,6 +1424,11 @@ void PanelGeometry(int W,int H,double &s)
    L_chart[3] = (L_cmd[1] - (int)MathRound(5 * s)) - L_chart[1];
    if(L_chart[3] < (int)(200 * s)) L_chart[3] = (int)(200 * s);
 
+   //--- every button rect is final from here on: (re)build the invisible
+   //--- click targets to match. Doing it here means a window resize can never
+   //--- leave a hotspot floating over the wrong pixel.
+   PU_SyncHotspots();
+
    int hdr = (int)MathRound(40 * s);
    int axw = (int)MathRound(62 * s);       // room for the in-bezel ruler
    PU_SetRect(L_plot,L_chart[0] + (int)MathRound(12 * s),L_chart[1] + hdr + (int)MathRound(10 * s),
@@ -1553,18 +1558,17 @@ bool PU_Publish(string name,int x,int y,int w,int h)
       ObjectCreate(0,name,OBJ_BITMAP_LABEL,0,0,0);
       ObjectSetInteger(0,name,OBJPROP_CORNER,CORNER_LEFT_UPPER);
       ObjectSetInteger(0,name,OBJPROP_BACK,false);
-      //--- BUILD r9: SELECTABLE and HIDDEN control whether a click on this
-      //--- object produces a CHARTEVENT_OBJECT_CLICK. With SELECTABLE=false
-      //--- the terminal consumes the click and sends NOTHING - neither
-      //--- OBJECT_CLICK nor CHARTEVENT_CLICK - which is why every button was
-      //--- dead while drag/drop of the chart still worked.
-      //--- SELECTABLE=true makes the object clickable; SELECTED=false keeps it
-      //--- out of the selection so it cannot be dragged. The mouse handler
-      //--- forwards CHARTEVENT_MOUSE_MOVE separately, so hover/drag of the
-      //--- chart itself is unaffected.
-      ObjectSetInteger(0,name,OBJPROP_SELECTABLE,true);
+      //--- BUILD r12: back to NON-selectable. Selecting a bitmap makes it
+      //--- DRAGGABLE, which is exactly what "the icons displace when I click"
+      //--- was: a drag was moving the panel off its origin. It also swallowed
+      //--- chart zoom/scroll, because the terminal routed the wheel and the
+      //--- drag to the object instead of the chart.
+      //--- Clicks are now delivered by dedicated OBJ_BUTTON hit targets
+      //--- created in PU_SyncHotspots(), which fire OBJECT_CLICK natively and
+      //--- leave the chart's own mouse handling untouched.
+      ObjectSetInteger(0,name,OBJPROP_SELECTABLE,false);
       ObjectSetInteger(0,name,OBJPROP_SELECTED,false);
-      ObjectSetInteger(0,name,OBJPROP_HIDDEN,false);
+      ObjectSetInteger(0,name,OBJPROP_HIDDEN,true);
      }
    ObjectSetInteger(0,name,OBJPROP_ZORDER,10);
    ObjectSetString(0,name,OBJPROP_BMPFILE,0,res);
@@ -1594,9 +1598,9 @@ void PU_Txt(string key,string text,int x,int y,color clr,int fs,bool bold,string
       ObjectCreate(0,nm,OBJ_LABEL,0,0,0);
       ObjectSetInteger(0,nm,OBJPROP_CORNER,CORNER_LEFT_UPPER);
       ObjectSetInteger(0,nm,OBJPROP_BACK,false);
-      ObjectSetInteger(0,nm,OBJPROP_SELECTABLE,true);   // must be clickable
+      ObjectSetInteger(0,nm,OBJPROP_SELECTABLE,false);  // not draggable
       ObjectSetInteger(0,nm,OBJPROP_SELECTED,false);
-      ObjectSetInteger(0,nm,OBJPROP_HIDDEN,false);
+      ObjectSetInteger(0,nm,OBJPROP_HIDDEN,true);
      }
    ObjectSetInteger(0,nm,OBJPROP_ZORDER,50);
    ObjectSetInteger(0,nm,OBJPROP_XDISTANCE,x);
@@ -2696,6 +2700,111 @@ void PU_EqBlend(int x,int y,int r,int g,int b,int a)
   }
 
 //==================================================================
+// 13c. CLICK HOTSPOTS
+//
+//  Why this exists: the dashboard is painted as a few large bitmaps, so
+//  there is no per-button object for the terminal to click. Two things
+//  were tried before and both failed:
+//
+//   1. SELECTABLE=false on the bitmaps -> the terminal swallowed the click
+//      and delivered NOTHING. Every button was dead.
+//   2. SELECTABLE=true  on the bitmaps -> clicks arrived, but the panel
+//      became DRAGGABLE (icons visibly slid away on click) and the chart
+//      lost wheel-zoom / drag-scroll, because the terminal routed those
+//      gestures to the selected object.
+//
+//  The correct answer is a layer of real OBJ_BUTTONs: they receive
+//  OBJECT_CLICK natively, they are not movable, and they do not take the
+//  wheel away from the chart. Each one is dressed to be invisible (no
+//  border, no colour, no text) so it only acts as a hit target.
+//==================================================================
+#define PU_HOT_PFX "GX9H_"
+
+void PU_HotCreate(string key,int x,int y,int w,int h)
+  {
+   if(w < 2 || h < 2) return;
+   string nm = PU_HOT_PFX + key;
+   if(ObjectFind(0,nm) < 0)
+     {
+      ObjectCreate(0,nm,OBJ_BUTTON,0,0,0);
+      ObjectSetInteger(0,nm,OBJPROP_CORNER,CORNER_LEFT_UPPER);
+      ObjectSetInteger(0,nm,OBJPROP_SELECTABLE,false);
+      ObjectSetInteger(0,nm,OBJPROP_SELECTED,false);
+      ObjectSetInteger(0,nm,OBJPROP_HIDDEN,true);
+      ObjectSetInteger(0,nm,OBJPROP_BACK,false);
+      ObjectSetInteger(0,nm,OBJPROP_BORDER_COLOR,clrNONE);
+      ObjectSetInteger(0,nm,OBJPROP_BGCOLOR,clrNONE);
+      ObjectSetInteger(0,nm,OBJPROP_COLOR,clrNONE);
+      ObjectSetString(0,nm,OBJPROP_TEXT,"");
+      ObjectSetString(0,nm,OBJPROP_FONT,PU_FONT);
+      ObjectSetInteger(0,nm,OBJPROP_FONTSIZE,1);
+     }
+   ObjectSetInteger(0,nm,OBJPROP_XDISTANCE,x);
+   ObjectSetInteger(0,nm,OBJPROP_YDISTANCE,y);
+   ObjectSetInteger(0,nm,OBJPROP_XSIZE,w);
+   ObjectSetInteger(0,nm,OBJPROP_YSIZE,h);
+   //--- above the bitmaps (which sit at zorder 10) so it gets the click,
+   //--- but drawn invisible so it never shows
+   ObjectSetInteger(0,nm,OBJPROP_ZORDER,200);
+  }
+
+//+------------------------------------------------------------------+
+//| Rebuild every hotspot from the current layout.                    |
+//| Cheap (a few dozen ObjectSetInteger calls) and idempotent, so it  |
+//| can run on every layout change without leaking objects.           |
+//+------------------------------------------------------------------+
+void PU_SyncHotspots()
+  {
+   int x, y, w, h;
+
+   //--- dock: 9 buttons
+   for(int d = 0; d < PU_DOCK_N; d++)
+      PU_HotCreate("dock" + IntegerToString(d),
+                   L_dock_btn[d][0],L_dock_btn[d][1],
+                   L_dock_btn[d][2],L_dock_btn[d][3]);
+
+   //--- timeframe chips
+   for(int t = 0; t < PU_TF_N; t++)
+      PU_HotCreate("tf" + IntegerToString(t),
+                   L_tf_chip[t][0],L_tf_chip[t][1],
+                   L_tf_chip[t][2],L_tf_chip[t][3]);
+
+   //--- command-bar tools
+   for(int i = 0; i < PU_TOOL_N; i++)
+      PU_HotCreate("tool" + IntegerToString(i),
+                   L_tool[i][0],L_tool[i][1],L_tool[i][2],L_tool[i][3]);
+
+   //--- profit-analyser period chips
+   for(int c = 0; c < PU_PA_CHIPS; c++)
+      PU_HotCreate("pachip" + IntegerToString(c),
+                   L_pa_chip[c][0],L_pa_chip[c][1],
+                   L_pa_chip[c][2],L_pa_chip[c][3]);
+
+   //--- equity period buttons
+   for(int e = 0; e < PU_EQ_BTNS; e++)
+      PU_HotCreate("eqbtn" + IntegerToString(e),
+                   L_eq_btn[e][0],L_eq_btn[e][1],
+                   L_eq_btn[e][2],L_eq_btn[e][3]);
+
+   //--- chart header chrome
+   PU_HotCreate("replay",L_replay[0],L_replay[1],L_replay[2],L_replay[3]);
+   PU_HotCreate("gear",  L_gear[0],  L_gear[1],  L_gear[2],  L_gear[3]);
+   PU_HotCreate("eqexpand",L_eq_expand[0],L_eq_expand[1],
+                L_eq_expand[2],L_eq_expand[3]);
+
+   //--- panel close affordances
+   PU_HotCreate("closeTrades",L_close_trades[0],L_close_trades[1],
+                L_close_trades[2],L_close_trades[3]);
+   PU_HotCreate("closeRisk",L_close_risk[0],L_close_risk[1],
+                L_close_risk[2],L_close_risk[3]);
+  }
+
+void PU_CleanHotspots()
+  {
+   ObjectsDeleteAll(0,PU_HOT_PFX);
+  }
+
+//==================================================================
 // 13b. VIRTUAL CHART - the price panel is a real raster here, not a
 //      window onto the terminal's own chart.
 //
@@ -2969,9 +3078,9 @@ void PU_VirtualChartPublish()
       ObjectCreate(0,nm,OBJ_BITMAP_LABEL,0,0,0);
       ObjectSetInteger(0,nm,OBJPROP_CORNER,CORNER_LEFT_UPPER);
       ObjectSetInteger(0,nm,OBJPROP_BACK,false);
-      ObjectSetInteger(0,nm,OBJPROP_SELECTABLE,true);   // must be clickable
+      ObjectSetInteger(0,nm,OBJPROP_SELECTABLE,false);  // not draggable
       ObjectSetInteger(0,nm,OBJPROP_SELECTED,false);
-      ObjectSetInteger(0,nm,OBJPROP_HIDDEN,false);
+      ObjectSetInteger(0,nm,OBJPROP_HIDDEN,true);
      }
    ObjectSetString(0,nm,OBJPROP_BMPFILE,0,res);
    ObjectSetString(0,nm,OBJPROP_BMPFILE,1,res);
@@ -3183,9 +3292,9 @@ void PU_EquityCurve(double s)
       ObjectCreate(0,nm,OBJ_BITMAP_LABEL,0,0,0);
       ObjectSetInteger(0,nm,OBJPROP_CORNER,CORNER_LEFT_UPPER);
       ObjectSetInteger(0,nm,OBJPROP_BACK,false);
-      ObjectSetInteger(0,nm,OBJPROP_SELECTABLE,true);   // must be clickable
+      ObjectSetInteger(0,nm,OBJPROP_SELECTABLE,false);  // not draggable
       ObjectSetInteger(0,nm,OBJPROP_SELECTED,false);
-      ObjectSetInteger(0,nm,OBJPROP_HIDDEN,false);
+      ObjectSetInteger(0,nm,OBJPROP_HIDDEN,true);
      }
    ObjectSetString(0,nm,OBJPROP_BMPFILE,0,res);
    ObjectSetString(0,nm,OBJPROP_BMPFILE,1,res);
@@ -3290,6 +3399,7 @@ void PU_LevelLine(string key,double price,bool show,color col,string tag)
 //==================================================================
 void PU_Clean()
   {
+   PU_CleanHotspots();
    ObjectsDeleteAll(0,PU_PFX);
    //--- drop the raster resources too, otherwise every rebuild leaks a bitmap
    for(int i = 0; i < g_pu_res_n; i++) ResourceFree(g_pu_res_list[i]);
@@ -3735,6 +3845,36 @@ bool PU_OnEvent(const int id,const long &lparam,const double &dparam,const strin
       if(PU_Hit4(L_zoom[0],L_zoom[1],L_zoom[2],L_zoom[3],cx,cy))    return(PU_Action("zoom"));
       if(PU_Hit4(L_replay[0],L_replay[1],L_replay[2],L_replay[3],cx,cy)) return(PU_Action("replay"));
       return(false);
+     }
+
+   //---- hotspot buttons (the real click targets) ----------------------
+   if(id == CHARTEVENT_OBJECT_CLICK && StringFind(sparam,PU_HOT_PFX) == 0)
+     {
+      string hk = StringSubstr(sparam,StringLen(PU_HOT_PFX));
+      //--- dock needs the press animation, everything else maps straight
+      if(StringFind(hk,"dock") == 0)
+        {
+         int di = (int)StringToInteger(StringSubstr(hk,4));
+         if(di >= 0 && di < PU_DOCK_N)
+           {
+            g_pu_press_idx  = di;
+            g_pu_click_ms   = GetTickCount();
+            g_pu_dock_press = di;
+            PU_DrawDockStates(g_pu_s);
+            return(PU_Action("dock" + IntegerToString(di)));
+           }
+         return(false);
+        }
+      //--- normalise hotspot names to the keys PU_Action() already knows
+      if(StringFind(hk,"pachip") == 0)
+         return(PU_Action("paChip" + StringSubstr(hk,6)));
+      if(StringFind(hk,"eqbtn") == 0)
+         return(PU_Action("eqBtn" + StringSubstr(hk,5)));
+      if(StringFind(hk,"tf") == 0)
+         return(PU_Action("tf" + StringSubstr(hk,2)));
+      if(StringFind(hk,"tool") == 0)
+         return(PU_Action("tool" + StringSubstr(hk,4)));
+      return(PU_Action(hk));
      }
 
    if(id != CHARTEVENT_OBJECT_CLICK) return(false);

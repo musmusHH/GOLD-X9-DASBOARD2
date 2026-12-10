@@ -632,3 +632,51 @@ literals made a naive brace count report `-1`. That was a bug in my ad-hoc
 checking script, not in the code — the linter's string-aware counter reports
 `+0` for all three files. Worth recording because a false brace alarm on an
 8000-line file would have sent me hunting a non-existent syntax error.
+
+## 24. BUILD r12 — draggable icons, dead buttons, no chart zoom
+
+All three symptoms come from the same r9 decision.
+
+### 24.1 What r9 got wrong
+
+To make buttons receive clicks I set every panel bitmap to
+`OBJPROP_SELECTABLE = true`. That does deliver `OBJECT_CLICK` — but a
+selectable object in MT4 is also a **movable** object:
+
+| Symptom | Mechanism |
+|---|---|
+| "icons displace when I click" | the click selected the panel bitmap; the subsequent mouse motion **dragged it** off its origin |
+| "it is draggable" | same — selection enables dragging |
+| "I can't zoom in or out" | the selected object takes the wheel and the drag, so the chart never sees them |
+
+The panels are drawn once at a fixed rect, so dragging one desynchronises it
+from its hotspot and from the layout — which is why the icons ended up skewed
+relative to their buttons in the screenshot.
+
+### 24.2 The correct mechanism: invisible OBJ_BUTTON hotspots
+
+`PU_SyncHotspots()` creates one real `OBJ_BUTTON` per control
+(`GX9H_<key>`), sized and positioned from the same layout arrays the bitmaps
+use:
+
+- `BORDER_COLOR` / `BGCOLOR` / `COLOR` = `clrNONE`, empty text, font size 1
+  → invisible, purely a hit target
+- `SELECTABLE = false` → it cannot be dragged
+- ZORDER 200 → above the bitmaps (10) and the text (50), so it always wins the
+  click
+
+`OBJECT_CLICK` then arrives natively, with the button's name in `sparam`.
+Nothing is selectable, so the wheel and drag reach the chart normally.
+
+Rebuilt on every layout pass, so a window resize can never leave a hotspot
+over the wrong pixel. `PU_Clean()` removes them.
+
+Verified that no hotspot source rect is `L_plot`: an `OBJ_BUTTON` over the
+candles would eat the wheel and drag. `tools/lint_mql4.py` now fails the build
+if `PU_HotCreate()` is ever given a `L_plot` rect, and I confirmed the guard
+fires by deliberately introducing one.
+
+### 24.3 Chart interactivity asserted
+
+`ApplyPremiumChartFraming()` now sets `CHART_MOUSE_SCROLL = true` explicitly
+so wheel zoom is guaranteed on regardless of any inherited chart state.
