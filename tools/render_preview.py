@@ -234,13 +234,14 @@ def draw_strategies(c, img, L, S, D):
     st = L.strat
     hdr = panel_head(c, img, st, IC.gear, "9 Strategies Status", S, size=17)
 
-    cols = [("#", 27, "ca"), ("TF", 74, "ca"), ("Pending", 124, "ca"),
-            ("Buy", 180, "ca"), ("Sell", 223, "ca"), ("Entry", 256, "la"),
-            ("SL", 315, "la"), ("TP", 370, "la"), ("Status", 422, "la")]
+    cols = [("#", 20, "ca"), ("TF", 58, "ca"), ("Pending", 104, "ca"),
+            ("Buy", 154, "ca"), ("Sell", 194, "ca"), ("Entry", 222, "la"),
+            ("SL", 336, "ra"), ("TP", 396, "ra"), ("Status", 456, "ra")]
     hy = st.y + hdr + px(14, S)
     for name, cx, an in cols:
-        maxw = px(52, S) if an == "la" else px(72, S)
-        cell(st.x + px(cx, S), hy, name, px(13.5, S), TXT, 600, maxw, an)
+        maxw = px(58, S) if an == "ra" else (px(52, S) if an == "la" else px(72, S))
+        hx = (st.r - px(14, S)) if name == "Status" else (st.x + px(cx, S))
+        cell(hx, hy, name, px(13.5, S), TXT, 600, maxw, an)
     c.hline(st.x + px(12, S), st.r - px(13, S), hy + px(21, S), (58, 54, 44), 210)
 
     rows = D["strategies"]
@@ -252,26 +253,26 @@ def draw_strategies(c, img, L, S, D):
             c.rrect(st.x + px(10, S), int(y - pitch * 0.10), st.w - px(20, S),
                     int(pitch * 0.94), px(3, S), (22, 23, 27), (19, 20, 24))
         ty = y + pitch * 0.25
-        Tx(img, (st.x + px(26, S), ty), str(sid), px(13, S), TXT_HI, 600, "ca")
-        Tx(img, (st.x + px(74, S), ty), tf, px(13, S), TXT_HI, 600, "ca")
+        Tx(img, (st.x + px(20, S), ty), str(sid), px(13, S), TXT_HI, 600, "ca")
+        Tx(img, (st.x + px(58, S), ty), tf, px(13, S), TXT_HI, 600, "ca")
         my = int(ty + px(9, S))
         if pend:
-            IC.check(c, st.x + px(118, S), int(ty - px(2, S)), px(15, S), GREEN)
+            IC.check(c, st.x + px(98, S), int(ty - px(2, S)), px(15, S), GREEN)
         else:
-            IC.col_dash(c, st.x + px(124, S), my, px(10, S))
+            IC.col_dash(c, st.x + px(104, S), my, px(10, S))
         if buy:
-            IC.check(c, st.x + px(174, S), int(ty - px(2, S)), px(15, S), GREEN)
+            IC.check(c, st.x + px(148, S), int(ty - px(2, S)), px(15, S), GREEN)
         else:
-            IC.col_dash(c, st.x + px(180, S), my, px(10, S))
+            IC.col_dash(c, st.x + px(154, S), my, px(10, S))
         if sell:
-            IC.check(c, st.x + px(217, S), int(ty - px(2, S)), px(15, S), AMBER)
+            IC.check(c, st.x + px(188, S), int(ty - px(2, S)), px(15, S), AMBER)
         else:
-            IC.col_dash(c, st.x + px(223, S), my, px(10, S))
-        cell(st.x + px(256, S), ty, f"{entry:.2f}", px(13, S), TXT_HI, 500, px(55, S))
-        cell(st.x + px(315, S), ty, f"{sl:.2f}", px(13, S), TXT_HI, 500, px(52, S))
-        cell(st.x + px(370, S), ty, f"{tp:.2f}", px(13, S), TXT_HI, 500, px(50, S))
+            IC.col_dash(c, st.x + px(194, S), my, px(10, S))
+        cell(st.x + px(222, S), ty, f"{entry:.2f}", px(13, S), TXT_HI, 500, px(55, S), "la")
+        cell(st.x + px(336, S), ty, f"{sl:.2f}", px(13, S), TXT_HI, 500, px(56, S), "ra")
+        cell(st.x + px(396, S), ty, f"{tp:.2f}", px(13, S), TXT_HI, 500, px(56, S), "ra")
         scol = GREEN if status == "OK" else (AMBER if status == "PEND" else TXT_MUT)
-        cell(st.x + px(422, S), ty, status, px(12.5, S), scol, 700, px(44, S))
+        cell(st.x + st.w - px(14, S), ty, status, px(12.5, S), scol, 700, px(44, S), "ra")
 
 
 # ---------------------------------------------------------------------------

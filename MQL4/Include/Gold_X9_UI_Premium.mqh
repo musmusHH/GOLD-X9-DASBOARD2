@@ -1,5 +1,5 @@
-// GOLD X9 PREMIUM UI - BUILD r3 (2026-12-10). If this line does not say
-// BUILD r3, you are compiling a stale copy. MD5 must be checked against dist/.
+// GOLD X9 PREMIUM UI - BUILD r4 (2026-12-10). If this line does not say
+// BUILD r4, you are compiling a stale copy. MD5 must be checked against dist/.
 //+------------------------------------------------------------------+
 //|                                        Gold_X9_UI_Premium.mqh    |
 //|  GOLD X9 - PREMIUM BLACK & GOLD TERMINAL UI                       |
@@ -1556,7 +1556,7 @@ void PU_Txt(string key,string text,int x,int y,color clr,int fs,bool bold,string
    ObjectSetInteger(0,nm,OBJPROP_YDISTANCE,y);
    ObjectSetString(0,nm,OBJPROP_TEXT,text);
    ObjectSetString(0,nm,OBJPROP_FONT,font);
-   ObjectSetInteger(0,nm,OBJPROP_FONTSIZE,fs);
+   ObjectSetInteger(0,nm,OBJPROP_FONTSIZE,PU_Pt(fs));   // design px -> points
    ObjectSetInteger(0,nm,OBJPROP_COLOR,clr);
    ObjectSetInteger(0,nm,OBJPROP_ANCHOR,ANCHOR_LEFT_UPPER);
   }
@@ -1576,19 +1576,43 @@ void PU_GoldTxt(string key,string text,int x,int y,int fs)
    PU_Txt(key,text,x,y,PU_GOLD_TXT,fs,true,PU_FONT_B);
   }
 
+//--- MQL4 sets OBJPROP_FONTSIZE in POINTS, not pixels: at the 96 DPI every
+//--- terminal runs at, a glyph cell is fs*1.333 px tall. Widths below were
+//--- calibrated against a live chart (a monospace digit occupies ~0.60 em,
+//--- Segoe UI averages ~0.53 em, SemiBold ~0.56 em). Estimating with a single
+//--- 0.58 factor for every font made the telemetry collide with itself.
+double PU_EmW(string font)
+  {
+   if(font == PU_MONO)   return(0.600);
+   if(font == PU_FONT_B) return(0.560);
+   return(0.530);
+  }
+
+//--- text width in DESIGN PIXELS (the unit the layout is authored in)
+int PU_TextW(string text,int px_size,string font)
+  {
+   return((int)(StringLen(text) * (double)px_size * PU_EmW(font)));
+  }
+
+//--- convert a design-space pixel size into the point size the terminal wants
+int PU_Pt(double px_size)
+  {
+   int fs = (int)MathRound(px_size * 0.75);
+   return(fs < 5 ? 5 : fs);
+  }
+
 int PU_FitSize(string text,int fs,int maxw,string font)
   {
    if(maxw <= 0 || StringLen(text) == 0) return(fs);
-   int est = (int)(StringLen(text) * fs * 0.58);
    int guard = 0;
-   while(est > maxw && fs > 6 && guard < 30)
+   while(PU_TextW(text,fs,font) > maxw && fs > 5 && guard < 40)
      {
       fs--;
-      est = (int)(StringLen(text) * fs * 0.58);
       guard++;
      }
    return(fs);
   }
+
 
 void PU_TxtFit(string key,string text,int x,int y,color clr,int fs,int maxw,
                bool bold,string font,ENUM_ANCHOR_POINT anchor)
@@ -1784,9 +1808,12 @@ void PU_DrawChart(double s)
    int fs = (int)MathRound(16 * s);
    PU_Txt("chartSym",Symbol() + " - " + X9PeriodLabel(),r[0] + (int)(46 * s),
           r[1] + hdr / 2 - (int)(10 * s),PU_TXT_HI,fs,true,PU_FONT);
-   int x2 = r[0] + (int)(46 * s) + (int)(StringLen(Symbol() + " - " + X9PeriodLabel()) * fs * 0.56) + (int)(12 * s);
-   PU_Txt("chartTitle","Gold X9 Simulator",x2 + (int)(12 * s),r[1] + hdr / 2 - (int)(10 * s),
-          PU_TXT,(int)MathRound(15 * s),false,PU_FONT);
+   int x2 = r[0] + (int)(46 * s) + PU_TextW(Symbol() + " - " + X9PeriodLabel(),fs,PU_FONT) + (int)(18 * s);
+   //--- the legend must never reach the Replay pill
+   int symmax = L_replay[0] - (int)(10 * s) - x2;
+   if(symmax < (int)(60 * s)) symmax = (int)(60 * s);
+   PU_TxtFit("chartTitle","Gold X9 Simulator",x2,r[1] + hdr / 2 - (int)(10 * s),
+             PU_TXT,(int)MathRound(15 * s),symmax,false,PU_FONT,ANCHOR_LEFT_UPPER);
    PU_Txt("replayTxt","Replay",L_replay[0] + (int)(27 * s),L_replay[1] + (int)(5 * s),PU_TXT_HI,
           (int)MathRound(13 * s),true,PU_FONT);
   }
@@ -2115,20 +2142,24 @@ void PU_DrawStrategyRows(double s)
    int hy = L_strat[1] + hdr + (int)(14 * s);
    int fs = (int)MathRound(13.5 * s);
    // header cells
-   int hx[9] = {27,74,124,180,223,256,315,370,422};
+   int hx[9] = {20,58,104,154,194,222,336,396,456};
    string hn[9] = {"#","TF","Pending","Buy","Sell","Entry","SL","TP","Status"};
    for(int c = 0; c < 9; c++)
      {
       ENUM_ANCHOR_POINT an = ANCHOR_LEFT_UPPER;
-      if(c == 0 || c == 1 || c == 2 || c == 3 || c == 4) an = ANCHOR_UPPER;
-      PU_TxtA("stH" + IntegerToString(c),hn[c],L_strat[0] + (int)(hx[c] * s),hy,
+      if(c <= 4) an = ANCHOR_UPPER;
+      else if(c >= 6) an = ANCHOR_RIGHT_UPPER;
+      //--- Status sits on the panel's right edge, exactly like its values
+      int hxp = (c == 8) ? (L_strat[0] + L_strat[2] - (int)(14 * s))
+                         : (L_strat[0] + (int)(hx[c] * s));
+      PU_TxtA("stH" + IntegerToString(c),hn[c],hxp,hy,
               PU_TXT,fs,false,PU_FONT,an);
      }
 
    int ry = hy + (int)(33 * s);
    double pitch = (double)(L_strat[3] - (int)(10 * s) - (ry - L_strat[1])) / 9.0;
    int rfs = (int)MathRound(13 * s);
-   int rowx[9] = {27,74,124,180,223,256,315,370,422};
+   int rowx[9] = {20,58,104,154,194,222,336,396,456};
    for(int i = 0; i < 9; i++)
      {
       int sid = m_strategies[i].id;
@@ -2172,9 +2203,9 @@ void PU_DrawStrategyRows(double s)
       PU_TxtFit(pfx + "e",(entry > 0.0) ? DoubleToString(entry,Digits) : "--",
                 L_strat[0] + (int)(rowx[5] * s),ty0,PU_TXT_HI,rfs,(int)(55 * s),false,PU_MONO,ANCHOR_LEFT_UPPER);
       PU_TxtFit(pfx + "sl",(sl > 0.0) ? DoubleToString(sl,Digits) : "--",
-                L_strat[0] + (int)(rowx[6] * s),ty0,PU_TXT_HI,rfs,(int)(52 * s),false,PU_MONO,ANCHOR_LEFT_UPPER);
+                L_strat[0] + (int)(rowx[6] * s),ty0,PU_TXT_HI,rfs,(int)(56 * s),false,PU_MONO,ANCHOR_RIGHT_UPPER);
       PU_TxtFit(pfx + "tp",(tp > 0.0) ? DoubleToString(tp,Digits) : "--",
-                L_strat[0] + (int)(rowx[7] * s),ty0,PU_TXT_HI,rfs,(int)(50 * s),false,PU_MONO,ANCHOR_LEFT_UPPER);
+                L_strat[0] + (int)(rowx[7] * s),ty0,PU_TXT_HI,rfs,(int)(56 * s),false,PU_MONO,ANCHOR_RIGHT_UPPER);
 
       string stat;
       color scol;
@@ -2183,8 +2214,8 @@ void PU_DrawStrategyRows(double s)
                                      scol = (pl >= 0.0) ? PU_GREEN : PU_RED; }
       else if(has_pend)  { stat = "PEND"; scol = PU_AMBER; }
       else               { stat = "OK";   scol = PU_GREEN; }
-      PU_TxtFit(pfx + "st",stat,L_strat[0] + (int)(rowx[8] * s),ty0,scol,rfs,(int)(44 * s),true,
-                (has_buy || has_sell) ? PU_MONO : PU_FONT,ANCHOR_LEFT_UPPER);
+      PU_TxtFit(pfx + "st",stat,L_strat[0] + L_strat[2] - (int)(14 * s),ty0,scol,rfs,
+                (int)(52 * s),true,(has_buy || has_sell) ? PU_MONO : PU_FONT,ANCHOR_RIGHT_UPPER);
 
      }
   }
@@ -2231,18 +2262,21 @@ void PU_DrawPerfTable(double s)
   {
    BuildPeriodStats(false);
    int r[4]; ArrayCopy(r,L_paperf);
+   PU_GoldTxt("perfT","Recent Performance",r[0] + (int)(16 * s),
+              r[1] + (int)(12 * s),(int)MathRound(15 * s));
    int hy = r[1] + (int)(48 * s);
    int fs = (int)MathRound(13.5 * s);
    int PW = r[2];
    int hx[6];
    hx[0] = 18; hx[1] = 152; hx[2] = 216; hx[3] = 288; hx[4] = 386;
-   hx[5] = PW - 18;
+   hx[5] = 442;                 // design units; r[2] is already pixels
    string hn[6] = {"Period","Trades","Wins","Losses","Profit","Win %"};
    for(int c = 0; c < 6; c++)
      {
       ENUM_ANCHOR_POINT an = (c == 0) ? ANCHOR_LEFT_UPPER : ANCHOR_RIGHT_UPPER;
       int mw = (c == 0) ? (int)(72 * s) : (int)(62 * s);
-      PU_TxtFit("pfH" + IntegerToString(c),hn[c],r[0] + (int)(hx[c] * s),hy,PU_TXT,fs,mw,
+      int hxp = (c == 5) ? (r[0] + PW - (int)(18 * s)) : (r[0] + (int)(hx[c] * s));
+      PU_TxtFit("pfH" + IntegerToString(c),hn[c],hxp,hy,PU_TXT,fs,mw,
                 false,PU_FONT,an);
      }
    int ry = hy + (int)(28 * s);
@@ -2269,7 +2303,8 @@ void PU_DrawPerfTable(double s)
       PU_TxtFit("pfN" + IntegerToString(i),(n_net >= 0.0 ? "+" : "") + PUMoney(n_net),
                 r[0] + (int)(386 * s),y,(n_net >= 0.0) ? PU_GREEN : PU_RED,fs,
                 (int)(92 * s),true,PU_MONO,ANCHOR_RIGHT_UPPER);
-      PU_TxtFit("pfR" + IntegerToString(i),StringFormat("%.1f%%",wr),r[0] + (int)((PW - 18) * s),y,
+      PU_TxtFit("pfR" + IntegerToString(i),StringFormat("%.1f%%",wr),
+                r[0] + PW - (int)(18 * s),y,
                 PU_GREEN,fs,(int)(48 * s),true,PU_MONO,ANCHOR_RIGHT_UPPER);
      }
   }
@@ -2279,8 +2314,8 @@ void PU_DrawTelemetryValues(double s)
    int r[4]; ArrayCopy(r,L_tele);
    int cfs = (int)MathRound(22 * s);
    int lfs = (int)MathRound(12.5 * s);
-   int x = r[0] + (int)(12 * s);
-   int adv[5] = {133,150,110,145,0};
+   int lx  = r[0] + (int)(12 * s);
+
    string lbl[5] = {"Clock","Date","TF","Session","Countdown"};
    string val[5];
    val[0] = TimeToString(TimeCurrent(),TIME_SECONDS);
@@ -2288,18 +2323,48 @@ void PU_DrawTelemetryValues(double s)
    val[2] = X9PeriodLabel();
    val[3] = PU_Session();
    val[4] = g_pu_cd_text;
+
+   //--- cell widths are DERIVED from the strings that actually have to fit,
+   //--- so no value can ever spill into its neighbour. Each cell keeps a
+   //--- fixed gutter, and the generic "adv" table that caused the overlap is
+   //--- gone: two different values in the same slot used to overrun.
+   int cellw[5];
+   int mw0 = PU_TextW("00:00:00",cfs,PU_MONO);
+   int mw1 = PU_TextW(PU_PD(),cfs,PU_MONO);
+   int mw2 = PU_TextW("MN1",cfs,PU_MONO);
+   int mw3 = PU_TextW("New York",cfs,PU_MONO);
+   int mw4 = PU_TextW("00:00:00",cfs,PU_MONO);
+   cellw[0] = MathMax(mw0,lfs * 6) + (int)(26 * s);
+   cellw[1] = MathMax(mw1,lfs * 4) + (int)(26 * s);
+   cellw[2] = MathMax(mw2,lfs * 2) + (int)(26 * s);
+   cellw[3] = MathMax(mw3,lfs * 7) + (int)(26 * s);
+   cellw[4] = MathMax(mw4,lfs * 9) + (int)(26 * s);
+
+   int avail = r[0] + r[2] - (int)(12 * s) - lx;
+   int need  = cellw[0] + cellw[1] + cellw[2] + cellw[3] + cellw[4];
+   if(need > avail && need > 0)
+     {
+      //--- narrow windows: shrink every cell proportionally instead of
+      //--- letting the last two collide
+      double k = (double)avail / (double)need;
+      for(int i = 0; i < 5; i++) cellw[i] = (int)(cellw[i] * k);
+     }
+
+   int x = lx;
    for(int i = 0; i < 5; i++)
      {
       int iw = (int)(17 * s);
       PU_TxtFit("telL" + IntegerToString(i),lbl[i],x + iw + (int)(7 * s),r[1] + (int)(16 * s),
-                C'208,214,224',lfs,(int)(96 * s),false,PU_FONT,ANCHOR_LEFT_UPPER);
-      int maxw = (adv[i] > 0) ? (int)((adv[i] - 12) * s) : (r[0] + r[2] - (int)(12 * s) - x);
+                C'208,214,224',lfs,cellw[i] - iw - (int)(7 * s),false,PU_FONT,ANCHOR_LEFT_UPPER);
       color vc = (i == 2) ? PU_GOLD_L : PU_TXT_HI;
+      int vmax = cellw[i] - (int)(10 * s);
+      if(vmax < (int)(24 * s)) vmax = (int)(24 * s);
       PU_TxtFit("telV" + IntegerToString(i),val[i],x,r[1] + (int)(40 * s),vc,
-                (i == 2) ? (int)MathRound(20 * s) : cfs,maxw,true,PU_MONO,ANCHOR_LEFT_UPPER);
-      if(adv[i] > 0) x += (int)(adv[i] * s);
+                (i == 2) ? (int)MathRound(20 * s) : cfs,vmax,true,PU_MONO,ANCHOR_LEFT_UPPER);
+      x += cellw[i];
      }
   }
+
 
 void PU_DrawEquityCharts(double s)
   {
@@ -2685,17 +2750,28 @@ void PU_BuildStatic()
    PU_DrawPAPerf(s);
    PU_DrawPAEq(s);
 
-   // static captions that never change
-   int pf = (int)MathRound(15 * s);
-   PU_GoldTxt("perfT","Recent Performance",L_paperf[0] + (int)(16 * s),
-              L_paperf[1] + (int)(12 * s),pf);
-   PU_Txt("kpiHint","",0,0,PU_TXT,8,false,PU_FONT);
-
    g_pu_lay_w = W;
    g_pu_lay_h = H;
    //--- the dock and the gauges own cached bitmaps that a rebuild invalidates
    g_pu_dock_state = -1;
    g_pu_risk_key   = "";
+  }
+
+//--- re-assert the stacking order. Setting OBJPROP_BMPFILE raises a bitmap
+//--- above any label it overlaps, so a gauge or curve that repaints on its own
+//--- schedule would otherwise bury the text under it. Called at the end of
+//--- every render, this makes the order independent of draw sequence.
+void PU_Restack()
+  {
+   int n = ObjectsTotal();
+   for(int i = 0; i < n; i++)
+     {
+      string nm = ObjectName(0,i,-1,-1);
+      if(StringFind(nm,PU_PFX) != 0) continue;
+      int typ = ObjectType(nm);
+      if(typ == OBJ_BITMAP_LABEL) ObjectSetInteger(0,nm,OBJPROP_ZORDER,10);
+      else                        ObjectSetInteger(0,nm,OBJPROP_ZORDER,50);
+     }
   }
 
 void PU_Render()
@@ -2721,18 +2797,25 @@ void PU_Render()
      }
    double s = g_pu_s;
 
+   //--- PHASE 1: every bitmap must be (re)published BEFORE any label is
+   //--- written. Re-publishing a bitmap with ObjectSetString(OBJPROP_BMPFILE)
+   //--- raises it above the labels it overlaps, so gauges drawn after the
+   //--- text pass used to bury their own numbers.
    PU_DrawDockStates(s);
+   PU_DrawEquityCharts(s);
+   PU_EquityCurve(s);
+   PU_DrawRiskGauges(s);
+
+   //--- PHASE 2: chart-attached objects, then all text on top
+   PU_DrawChartLevels();
    PU_TextPass(s);
    PU_DrawTradeRows(s);
    PU_DrawStrategyRows(s);
    PU_DrawKpiValues(s);
    PU_DrawPerfTable(s);
    PU_DrawTelemetryValues(s);
-   PU_DrawEquityCharts(s);
-   PU_EquityCurve(s);
-   PU_DrawChartLevels();
    PU_DrawPriceAxis(s);
-   PU_DrawRiskGauges(s);
+   PU_Restack();
    ChartRedraw(0);
   }
 

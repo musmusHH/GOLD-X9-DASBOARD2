@@ -24,7 +24,7 @@ TimeDayOfWeek TimeHour TimeMinute TimeYear TimeMonth TimeDay AccountBalance Acco
 AccountFreeMargin AccountMargin AccountNumber AccountProfit AccountCurrency AccountCompany
 AccountLeverage Symbol Digits Point Bid Ask Time Open High Low Close Volume
 GlobalVariableCheck GlobalVariableGet GlobalVariableSet GlobalVariableDel ObjectCreate
-ObjectDelete ObjectsDeleteAll ObjectFind ObjectSetInteger ObjectSetDouble ObjectSetString
+ObjectDelete ObjectsDeleteAll ObjectFind ObjectName ObjectType ObjectsTotal ObjectSetInteger ObjectSetDouble ObjectSetString
 ObjectGetInteger ObjectGetDouble ObjectGetString ObjectMove ObjectSetText ChartSetInteger
 ChartGetInteger ChartRedraw ChartSetSymbolPeriod ChartID ChartSymbol ChartPeriod
 ResourceCreate ResourceFree EventSetTimer EventKillTimer EventSetMillisecondTimer Sleep

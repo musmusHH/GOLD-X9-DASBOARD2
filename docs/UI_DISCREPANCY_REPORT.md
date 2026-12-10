@@ -237,3 +237,42 @@ The second build returned 6 diagnostics. The important one is a correction to
 Lesson recorded: the compiler surfaces built-in signatures in the diagnostic.
 That output is authoritative and should be transcribed, not inferred. The linter
 now encodes the 8-argument limit and the 1-argument `ResourceFree`.
+
+### §16 — Build r4: first successful compile, then the visual defects it exposed
+
+Build r3 compiled and ran. The screenshot of the live terminal showed the
+panels rendering but four distinct defects, none of them in the rasteriser.
+
+**1. Font size units (the big one).** `OBJPROP_FONTSIZE` is in **points**, not
+pixels: at 96 DPI one point is ~1.333 px. Every value and label was laid out as
+if the number were pixels, so all text rendered ~33% too wide. That single
+error caused `20:30:59` to overrun `2026.12.10`, `XAUUSDr - M5` to collide with
+`Gold X9 Simulator`, and the strategy table's Status column to fall off the
+panel. Fixed at the one place that writes the property (`PU_Txt` -> `PU_Pt()`),
+so all ~140 call sites now stay authored in design pixels.
+
+**2. Width estimation replaced with measurement.** `PU_FitSize` guessed
+`len * fs * 0.58` regardless of font. It now uses `PU_TextW()`, which applies a
+per-font em ratio (Consolas 0.60, Segoe UI 0.53, SemiBold 0.56).
+
+**3. Z-order inversion (why the risk panel's numbers vanished).** `PU_Render`
+called `PU_TextPass` (which writes the gauge values, risk status and SL
+protection rows) *before* `PU_DrawRiskGauges`. Re-publishing a bitmap with
+`OBJPROP_BMPFILE` raises it above any label it overlaps, so the gauge raster
+buried its own text. The other panels were unaffected because nothing
+republished their bitmaps after the text pass. Fixed twice over: the render is
+now split into a bitmap phase followed by a text phase, and `PU_Restack()`
+re-asserts z-order at the end of every frame so draw sequence cannot matter.
+
+**4. Two independent layout bugs.**
+   * The perf table's `Win %` column used `(PW - 18) * s` where `PW` was
+     already in pixels, double-scaling it onto the `Losses` column.
+   * The strategy table packed nine columns plus a 26 px margin into 470 px of
+     panel. Column origins are now computed from measured text widths and
+     verified disjoint (Entry 222 / SL 336 / TP 396 / Status 456), with Status
+     pinned to the panel's inner edge so a signed P/L string grows leftwards
+     instead of off the edge.
+
+`preview/gold_x9_premium.png` is regenerated from the same geometry, so the
+preview and the MQL4 now agree. The preview is a Pillow rendering, not a
+terminal capture — it verifies layout maths, not MT4's font rasteriser.
