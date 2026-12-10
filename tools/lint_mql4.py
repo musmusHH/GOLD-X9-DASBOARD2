@@ -91,15 +91,25 @@ def main() -> int:
     print("unresolved calls (should be none):", unknown)
     fails += bool(unknown)
 
-    # --- ResourceCreate signature: 9 args, the format must be the last one
+    # --- ResourceCreate(const string &name, const uint &data[], uint w, uint h,
+    # ---                 uint xoff=0, uint yoff=0, uint xsize=0,
+    # ---                 ENUM_COLOR_FORMAT fmt=COLOR_FORMAT_XRGB_NOALPHA)
+    # --- There is NO data_height parameter.  8 args max, 2 args min.
     for m in re.finditer(r"ResourceCreate\(([^;]*?)\)\s*\)", t, re.S):
         args = [a for a in m.group(1).split(",") if a.strip()]
-        if len(args) != 9:
-            print("ResourceCreate with %d args (needs 9):" % len(args),
+        if not (2 <= len(args) <= 8):
+            print("ResourceCreate with %d args (max 8):" % len(args),
                   " ".join(m.group(1).split())[:70])
             fails += 1
-        elif "COLOR_FORMAT" not in args[-1]:
-            print("ResourceCreate: pixel format is not the last argument")
+        elif len(args) == 8 and "COLOR_FORMAT" not in args[-1]:
+            print("ResourceCreate: 8th argument must be the colour format")
+            fails += 1
+
+    # --- ResourceFree(const string &name) has ONE argument in MQL4
+    for m in re.finditer(r"ResourceFree\(([^;]*?)\)\s*;", t, re.S):
+        args = [a for a in m.group(1).split(",") if a.strip()]
+        if len(args) != 1:
+            print("ResourceFree with %d args (MQL4 takes 1):" % len(args))
             fails += 1
 
     # --- colour literals are not constant expressions for initialisers

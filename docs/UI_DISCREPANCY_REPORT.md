@@ -222,3 +222,18 @@ Found by review *before* the next compile round, and fixed:
 
 Trading logic remains untouched: no signal, risk, sizing, SL/TP, trailing,
 break-even or strategy-identifier line was modified in this round.
+
+### §15 — Compile-hardening round 3 (second MetaEditor feedback)
+
+The second build returned 6 diagnostics. The important one is a correction to
+§14: my previous edit *added* an argument to `ResourceCreate`, which was wrong.
+
+| Diagnostic | Fix |
+|---|---|
+| `ResourceCreate` — no overload matches (lines 1508, 2528, 3167) | The real MQL4 prototype is `bool ResourceCreate(const string &name, const uint &data[], uint width, uint height, uint x_offset=0, uint y_offset=0, uint x_size=0, ENUM_COLOR_FORMAT fmt=COLOR_FORMAT_XRGB_NOALPHA)` — **8** arguments, and there is no `data_height`. The 9th argument I added in §14 made all three call sites invalid. Now 8 args each, format last. |
+| `ResourceFree` — wrong parameters count (2646) | MQL4 takes one argument: `ResourceFree(const string &name)`. Dropped the `true` (that bool overload is MQL5). |
+| possible use of uninitialised variable `vals` (2490), `hwms` (2518) | Both buffers are filled before use, but only along a path the compiler cannot prove (two `continue`-guarded loops). Seeded with `ArrayInitialize()`. |
+
+Lesson recorded: the compiler surfaces built-in signatures in the diagnostic.
+That output is authoritative and should be transcribed, not inferred. The linter
+now encodes the 8-argument limit and the 1-argument `ResourceFree`.

@@ -1506,7 +1506,7 @@ bool PU_Publish(string name,int x,int y,int w,int h)
    if(w < 1 || h < 1) return(false);
    string res = PU_RES + name;
    if(!ResourceCreate(res,g_pu_buf,(uint)g_pu_bw,(uint)g_pu_bh,0,0,
-                      (uint)g_pu_bw,(uint)g_pu_bh,COLOR_FORMAT_ARGB_NORMALIZE))
+                      (uint)g_pu_bw,COLOR_FORMAT_ARGB_NORMALIZE))
       return(false);
    PU_RegRes(res);
    if(ObjectFind(0,name) < 0)
@@ -2458,6 +2458,8 @@ void PU_EquityCurve(double s)
 
    double vals[1024];
    double hwms[1024];
+   ArrayInitialize(vals,0.0);
+   ArrayInitialize(hwms,0.0);
    int n = 0;
    double runmax = 0.0;
    for(int p = 0; p < m_eq_count && n < 1024; p++)
@@ -2526,7 +2528,7 @@ void PU_EquityCurve(double s)
    //--- publish
    string res = "::GX9P_EQ_" + IntegerToString(ChartID());
    if(!ResourceCreate(res,g_pu_eq_buf,(uint)g_pu_eq_w,(uint)g_pu_eq_h,0,0,
-                      (uint)g_pu_eq_w,(uint)g_pu_eq_h,COLOR_FORMAT_ARGB_NORMALIZE))
+                      (uint)g_pu_eq_w,COLOR_FORMAT_ARGB_NORMALIZE))
       return;
    PU_RegRes(res);
    string nm = PU_PFX + "eqcurve";
@@ -2643,7 +2645,7 @@ void PU_Clean()
   {
    ObjectsDeleteAll(0,PU_PFX);
    //--- drop the raster resources too, otherwise every rebuild leaks a bitmap
-   for(int i = 0; i < g_pu_res_n; i++) ResourceFree(g_pu_res_list[i],true);
+   for(int i = 0; i < g_pu_res_n; i++) ResourceFree(g_pu_res_list[i]);
    g_pu_res_n = 0;
    g_pu_built = false;
   }
@@ -3164,7 +3166,7 @@ void PU_DrawPageBackdrop()
      }
 
    string res = "::GX9P_BG_" + IntegerToString(ChartID());
-   if(!ResourceCreate(res,g_pu_buf,(uint)W,(uint)H,0,0,(uint)W,(uint)H,
+   if(!ResourceCreate(res,g_pu_buf,(uint)W,(uint)H,0,0,(uint)W,
                       COLOR_FORMAT_ARGB_NORMALIZE))
       return;
    PU_RegRes(res);
