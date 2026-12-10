@@ -420,19 +420,28 @@ def equity_graph(c, x, y, w, h, seed_pct=0.52):
         if vv > cm:
             cm = vv
         hw.append(min(0.99, cm + 0.06))
+    # --- SMOOTH (r8): resample to pixel width, then a radius-4 box blur twice.
+    # Mirrors PU_EquityCurve(); the raw series stepped once per trade and read
+    # as a jagged comb in the panel.
+    rs = []
+    for xx in range(w):
+        fv = xx / w * (n - 1)
+        i0 = int(fv); i1 = min(i0 + 1, n - 1); fr = fv - i0
+        rs.append(eq[i0] * (1 - fr) + eq[i1] * fr)
+    for _ in range(2):
+        t = rs[:]
+        for q in range(4, w - 4):
+            rs[q] = sum(t[q - 4:q + 5]) / 9.0
     # area fill
     for xx in range(w):
-        idx = int(xx / w * (n - 1))
-        yv = y + h - int(eq[idx] * h)
+        yv = y + h - int(rs[xx] * h)
         for yy in range(yv, y + h):
             t = (yy - yv) / max(1, y + h - yv)
             c.blend(x + xx, yy, (26, 104, 190), int(150 * (1 - t) ** 1.3 + 26))
     # line
     for xx in range(w - 1):
-        i0 = int(xx / w * (n - 1))
-        i1 = int((xx + 1) / w * (n - 1))
-        y0 = y + h - int(eq[i0] * h)
-        y1 = y + h - int(eq[i1] * h)
+        y0 = y + h - int(rs[xx] * h)
+        y1 = y + h - int(rs[min(xx + 1, w - 1)] * h)
         c.vline(x + xx, min(y0, y1), max(y0, y1), (58, 190, 240), 255)
         c.blend(x + xx, min(y0, y1), (150, 230, 255), 255)
     # gold dashed HWM

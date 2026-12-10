@@ -1,4 +1,4 @@
-// GOLD X9 EA v5.44 ARCTIC/PREMIUM - BUILD r7 (2026-12-10) - virtual chart
+// GOLD X9 EA v5.44 ARCTIC/PREMIUM - BUILD r8 (2026-12-10) - countdown jitter fixed
 //+------------------------------------------------------------------+
 //|                        Gold_X9_EA_MT4-v5.44_Arctic.mq4           |
 //|                                    Copyright 2026, Gold X9 System |
@@ -3967,20 +3967,27 @@ void Arctic_RenderCountdown()
    PU_TickCountdown();
    if(!g_pu_built) return;
 
+   //--- This runs once per second from OnTimer. It must touch ONLY the two
+   //--- labels that actually change (clock, countdown) and place them with the
+   //--- SAME layout the static pass uses. The old version re-derived x from a
+   //--- hardcoded adv[5] table that no longer matched the derived cell widths,
+   //--- so both labels jumped sideways on every timer tick.
    double s = g_pu_s;
    int r[4];
    ArrayCopy(r, L_tele);
-   int cfs = (int)MathRound(22 * s);
-   int adv[5] = {133,150,110,145,0};
-   int x = r[0] + (int)(12 * s);
-   for(int i = 0; i < 4; i++) x += (int)(adv[i] * s);
+   PU_LayoutTelemetry(s);
+   int cfs = g_tele_vfs;
 
-   PU_TxtFit("telV0", TimeToString(TimeCurrent(), TIME_SECONDS),
-             r[0] + (int)(12 * s), r[1] + (int)(40 * s), PU_TXT_HI, cfs,
-             (int)((adv[0] - 12) * s), true, PU_MONO, ANCHOR_LEFT_UPPER);
-   int maxw = (r[0] + r[2] - (int)(12 * s)) - x;
-   PU_TxtFit("telV4", g_pu_cd_text, x, r[1] + (int)(40 * s), PU_TXT_HI, cfs, maxw,
-             true, PU_MONO, ANCHOR_LEFT_UPPER);
+   PU_TxtFitFloor("telV0", TimeToString(TimeCurrent(), TIME_SECONDS),
+                  g_tele_x[0] + g_tele_cellw[0] - (int)(8 * s),
+                  r[1] + (int)(40 * s), PU_TXT_HI, cfs,
+                  g_tele_cellw[0] - (int)(16 * s), (int)MathRound(10 * s),
+                  true, PU_MONO, ANCHOR_RIGHT_UPPER);
+   PU_TxtFitFloor("telV4", g_pu_cd_text,
+                  g_tele_x[4] + g_tele_cellw[4] - (int)(8 * s),
+                  r[1] + (int)(40 * s), PU_TXT_HI, cfs,
+                  g_tele_cellw[4] - (int)(16 * s), (int)MathRound(10 * s),
+                  true, PU_MONO, ANCHOR_RIGHT_UPPER);
    ChartRedraw(0);
   }
 

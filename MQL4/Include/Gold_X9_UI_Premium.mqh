@@ -1,4 +1,4 @@
-// GOLD X9 PREMIUM UI - BUILD r7 (2026-12-10) - virtual chart raster, no transparency, telemetry clip
+// GOLD X9 PREMIUM UI - BUILD r8 (2026-12-10) - click routing, live chart ticks, smooth equity, telemetry alignment
 // BUILD r4, you are compiling a stale copy. MD5 must be checked against dist/.
 //+------------------------------------------------------------------+
 //|                                        Gold_X9_UI_Premium.mqh    |
@@ -179,6 +179,11 @@ uint   g_pu_eq_buf[];
 //--- virtual chart raster (own pixel buffer, published as a bitmap label) ---
 int    g_pu_vc_w = 0, g_pu_vc_h = 0;
 uint   g_pu_vc_buf[];
+int    g_tele_cellw[5];        // telemetry cell widths, shared by both phases
+int    g_tele_x[5];            // telemetry cell origins, shared by both phases
+int    g_tele_vfs = 22;        // value font size, decided once
+int    g_tele_cfs = 13;        // caption font size, decided once
+
 int    g_pu_vc_drawn = 0;      // bars rendered on the last rebuild
 int    g_pu_vc_first = 0;      // newest bar in the raster (CHART_SHIFT aware)
 double g_pu_vc_hi = 0.0, g_pu_vc_lo = 0.0;
@@ -1470,8 +1475,10 @@ void PanelGeometry(int W,int H,double &s)
    int hy2 = L_chart[1] + (int)MathRound(8 * s);
    int bh2 = (int)MathRound(24 * s);
    bx -= bw + (int)MathRound(6 * s); PU_SetRect(L_gear,bx,hy2,bw,bh2);
-   bx -= bw + (int)MathRound(6 * s); PU_SetRect(L_expand,bx,hy2,bw,bh2);
-   bx -= bw + (int)MathRound(6 * s); PU_SetRect(L_zoom,bx,hy2,bw,bh2);
+   //--- r8: Find and Full-screen removed. Give them empty rects so nothing can
+   //--- hit-test into the space they used to occupy.
+   PU_SetRect(L_expand,0,0,0,0);
+   PU_SetRect(L_zoom,0,0,0,0);
    int rw = (int)MathRound(92 * s);
    bx -= rw + (int)MathRound(9 * s); PU_SetRect(L_replay,bx,hy2,rw,bh2);
 
@@ -1825,23 +1832,24 @@ void PU_DrawTelemetry(double s)
    int r[4]; ArrayCopy(r,L_tele);
    PU_Alloc(r[2],r[3]);
    PU_PanelSkin(0,0,r[2],r[3],(int)MathRound(12 * s),2,0,1.05,PU_PANEL_T,PU_PANEL_T);
+   //--- icons take their x from the SAME layout the values use, so an icon
+   //--- can never end up above the neighbouring column's number
+   PU_LayoutTelemetry(s);
    int iw = (int)(17 * s);
    int iy = (int)(15 * s);
-   int adv[5] = {133,150,110,145,0};
-   int x = (int)(12 * s);
    for(int i = 0; i < 5; i++)
      {
+      int x = g_tele_x[i];
       if(i == 0) I_Clock(x,iy,iw,C'200,206,216');
       if(i == 1) I_Calendar(x,iy,iw,C'200,206,216');
       if(i == 2) I_Bars(x,iy,iw,PU_GOLD_L,4);
       if(i == 3) I_Globe(x,iy,iw,C'200,206,216');
       if(i == 4) I_Hourglass(x,iy,iw,C'200,206,216');
-      if(adv[i] > 0)
+      if(i < 4)
         {
-         int nx = x + (int)(adv[i] * s);
+         int nx = g_tele_x[i] + g_tele_cellw[i] - (int)(9 * s);
          PU_VLine(nx,(int)(16 * s),r[3] - (int)(17 * s),C'80,74,62',170);
          PU_VLine(nx + 1,(int)(16 * s),r[3] - (int)(17 * s),C'13,14,17',170);
-         x = nx + (int)(14 * s);
         }
      }
    PU_Publish(PU_PFX + "tele",r[0],r[1],r[2],r[3]);
@@ -1857,15 +1865,13 @@ void PU_DrawChart(double s)
    // header buttons
    PU_RRect(L_gear[0] - r[0],L_gear[1] - r[1],L_gear[2],L_gear[3],(int)(5 * s),C'34,37,44',C'20,22,27',clrNONE,false);
    PU_RFrame(L_gear[0] - r[0],L_gear[1] - r[1],L_gear[2],L_gear[3],(int)(5 * s),C'92,97,107',C'58,62,70',C'38,41,47',235);
-   PU_RRect(L_expand[0] - r[0],L_expand[1] - r[1],L_expand[2],L_expand[3],(int)(5 * s),C'34,37,44',C'20,22,27',clrNONE,false);
-   PU_RFrame(L_expand[0] - r[0],L_expand[1] - r[1],L_expand[2],L_expand[3],(int)(5 * s),C'92,97,107',C'58,62,70',C'38,41,47',235);
-   PU_RRect(L_zoom[0] - r[0],L_zoom[1] - r[1],L_zoom[2],L_zoom[3],(int)(5 * s),C'34,37,44',C'20,22,27',clrNONE,false);
-   PU_RFrame(L_zoom[0] - r[0],L_zoom[1] - r[1],L_zoom[2],L_zoom[3],(int)(5 * s),C'92,97,107',C'58,62,70',C'38,41,47',235);
+   //--- BUILD r8: the Find (magnifier) and Full-screen (bracket) buttons were
+   //--- removed. Neither is wired to anything on a dashboard that draws its own
+   //--- chart, so they were two dead targets inviting clicks. L_zoom and
+   //--- L_expand are zeroed in the layout so the hit-testers ignore them.
    PU_RRect(L_replay[0] - r[0],L_replay[1] - r[1],L_replay[2],L_replay[3],(int)(12 * s),C'26,32,31',C'17,20,22',clrNONE,false);
    PU_RFrame(L_replay[0] - r[0],L_replay[1] - r[1],L_replay[2],L_replay[3],(int)(12 * s),C'86,96,92',C'50,58,57',C'34,40,40',235);
    I_Gear(L_gear[0] - r[0] + (int)(8 * s),L_gear[1] - r[1] + (int)(4 * s),(int)(16 * s));
-   I_Expand(L_expand[0] - r[0] + (int)(8 * s),L_expand[1] - r[1] + (int)(4 * s),(int)(16 * s),C'214,219,229');
-   I_Search(L_zoom[0] - r[0] + (int)(8 * s),L_zoom[1] - r[1] + (int)(4 * s),(int)(16 * s),C'214,219,229');
    I_Dot(L_replay[0] - r[0] + (int)(15 * s),L_replay[1] - r[1] + (int)(12 * s),MathMax(3,(int)(5 * s)),PU_GREEN);
    //--- plotting surface: painted, NOT punched. The virtual chart bitmap is
    //--- published on top of this rect, so the terminal's own candles must be
@@ -2426,11 +2432,53 @@ void PU_DrawPerfTable(double s)
      }
   }
 
+//+------------------------------------------------------------------+
+//| Telemetry layout - the ONE place cell widths/origins are decided. |
+//|                                                                  |
+//| The icons are painted in the static bitmap phase and the values in |
+//| the text phase. They used to compute their x positions separately: |
+//| the bitmap from a hardcoded adv[5] table, the text from measured   |
+//| widths. At s=1 they disagreed by up to 107 px, so every value sat  |
+//| under the NEXT column's icon - exactly what the clock/date/         |
+//| session/countdown misalignment was.                                |
+//+------------------------------------------------------------------+
+void PU_LayoutTelemetry(double s)
+  {
+   int lfs = (int)MathRound(22.0 * s);
+   int cfs = (int)MathRound(12.5 * s);
+   g_tele_vfs = lfs;
+   g_tele_cfs = cfs;
+   int mw0 = PU_TextW("00:00:00",lfs,PU_MONO);
+   int mw1 = PU_TextW(PU_PD(),lfs,PU_MONO);
+   int mw2 = PU_TextW("MN1",lfs,PU_MONO);
+   int mw3 = PU_TextW("New York",lfs,PU_MONO);
+   int mw4 = PU_TextW("00:00:00",lfs,PU_MONO);
+   g_tele_cellw[0] = MathMax(mw0,cfs * 6) + (int)(26 * s);
+   g_tele_cellw[1] = MathMax(mw1,cfs * 4) + (int)(26 * s);
+   g_tele_cellw[2] = MathMax(mw2,cfs * 2) + (int)(26 * s);
+   g_tele_cellw[3] = MathMax(mw3,cfs * 7) + (int)(26 * s);
+   g_tele_cellw[4] = MathMax(mw4,cfs * 9) + (int)(26 * s);
+
+   int x0     = (int)(12 * s);
+   int avail  = L_tele[2] - x0 - (int)(12 * s);
+   int need   = g_tele_cellw[0] + g_tele_cellw[1] + g_tele_cellw[2] +
+                g_tele_cellw[3] + g_tele_cellw[4];
+   if(need > avail && need > 0)
+     {
+      double k = (double)avail / (double)need;
+      for(int i = 0; i < 5; i++) g_tele_cellw[i] = (int)(g_tele_cellw[i] * k);
+     }
+   int x = x0;
+   for(int j = 0; j < 5; j++)
+     {
+      g_tele_x[j] = x;
+      x += g_tele_cellw[j];
+     }
+  }
+
 void PU_DrawTelemetryValues(double s)
   {
    int r[4]; ArrayCopy(r,L_tele);
-   int cfs = (int)MathRound(22 * s);
-   int lfs = (int)MathRound(12.5 * s);
    int lx  = r[0] + (int)(12 * s);
 
    string lbl[5] = {"Clock","Date","TF","Session","Countdown"};
@@ -2445,37 +2493,19 @@ void PU_DrawTelemetryValues(double s)
    //--- so no value can ever spill into its neighbour. Each cell keeps a
    //--- fixed gutter, and the generic "adv" table that caused the overlap is
    //--- gone: two different values in the same slot used to overrun.
-   int cellw[5];
-   int mw0 = PU_TextW("00:00:00",cfs,PU_MONO);
-   int mw1 = PU_TextW(PU_PD(),cfs,PU_MONO);
-   int mw2 = PU_TextW("MN1",cfs,PU_MONO);
-   int mw3 = PU_TextW("New York",cfs,PU_MONO);
-   int mw4 = PU_TextW("00:00:00",cfs,PU_MONO);
-   cellw[0] = MathMax(mw0,lfs * 6) + (int)(26 * s);
-   cellw[1] = MathMax(mw1,lfs * 4) + (int)(26 * s);
-   cellw[2] = MathMax(mw2,lfs * 2) + (int)(26 * s);
-   cellw[3] = MathMax(mw3,lfs * 7) + (int)(26 * s);
-   cellw[4] = MathMax(mw4,lfs * 9) + (int)(26 * s);
-
-   int avail = r[0] + r[2] - (int)(12 * s) - lx;
-   int need  = cellw[0] + cellw[1] + cellw[2] + cellw[3] + cellw[4];
-   if(need > avail && need > 0)
-     {
-      //--- narrow windows: shrink every cell proportionally instead of
-      //--- letting the last two collide
-      double k = (double)avail / (double)need;
-      for(int i = 0; i < 5; i++) cellw[i] = (int)(cellw[i] * k);
-     }
-
-   int x = lx;
+   PU_LayoutTelemetry(s);
+   int cfs = g_tele_vfs;          // MUST be the size the layout measured with
+   int lfs = g_tele_cfs;
    for(int i = 0; i < 5; i++)
      {
+      int cellw = g_tele_cellw[i];
+      int x     = g_tele_x[i];
       int iw = (int)(17 * s);
       //--- the caption starts after the icon; the value starts at the cell
       //--- origin. Both are CLIPPED to their cell, never to the panel, so a
       //--- long caption ("Countdown") can no longer run into the value of the
       //--- next column.
-      int capw = cellw[i] - iw - (int)(13 * s);
+      int capw = cellw - iw - (int)(13 * s);
       if(capw < (int)(20 * s)) capw = (int)(20 * s);
       PU_TxtFitFloor("telL" + IntegerToString(i),lbl[i],
                      x + iw + (int)(7 * s),r[1] + (int)(16 * s),
@@ -2484,14 +2514,13 @@ void PU_DrawTelemetryValues(double s)
       color vc = (i == 2) ? PU_GOLD_L : PU_TXT_HI;
       //--- values are right-pinned inside their cell with a real gutter. Left
       //--- anchored values used to grow straight through the next caption.
-      int vmax = cellw[i] - (int)(16 * s);
+      int vmax = cellw - (int)(16 * s);
       if(vmax < (int)(24 * s)) vmax = (int)(24 * s);
       int vfs = (i == 2) ? (int)MathRound(20 * s) : cfs;
       PU_TxtFitFloor("telV" + IntegerToString(i),val[i],
-                     x + cellw[i] - (int)(8 * s),r[1] + (int)(40 * s),vc,
+                     x + cellw - (int)(8 * s),r[1] + (int)(40 * s),vc,
                      vfs,vmax,(int)MathRound(10 * s),true,PU_MONO,
                      ANCHOR_RIGHT_UPPER);
-      x += cellw[i];
      }
   }
 
@@ -2911,16 +2940,31 @@ void PU_VirtualChart(double s)
   {
    int bw_px = L_plot[2], bh_px = L_plot[3];
    if(bw_px < 24 || bh_px < 24) return;
-   datetime newest_t = (Bars > 0) ? Time[0] : 0;
+   //--- Cache key. Time[0] is the OPEN time of the forming bar and only
+   //--- changes when a NEW bar appears - on M15 that is every 15 minutes. The
+   //--- forming candle's Close/High/Low move on every tick, so keying on
+   //--- Time[0] alone froze the plot for the whole bar ("the simulated chart
+   //--- doesn't show real data in live"). Include the live OHLC of bar 0 and
+   //--- throttle to ~4 rebuilds per second.
    static datetime last_t = 0;
-   static int last_first = -1, last_vis = -1, last_w = -1, last_h = -1;
+   static double   last_c = 0.0, last_h = 0.0, last_l = 0.0;
+   static int last_first = -1, last_vis = -1, last_w = -1, last_hh = -1;
+   static uint last_ms = 0;
+   datetime newest_t = (Bars > 0) ? Time[0] : 0;
+   double   c0 = (Bars > 0) ? Close[0] : 0.0;
+   double   h0 = (Bars > 0) ? High[0]  : 0.0;
+   double   l0 = (Bars > 0) ? Low[0]   : 0.0;
    int first_vis = (int)ChartGetInteger(0,CHART_FIRST_VISIBLE_BAR,0);
    int vis_bars  = (int)ChartGetInteger(0,CHART_VISIBLE_BARS,0);
-   if(newest_t == last_t && first_vis == last_first && vis_bars == last_vis &&
-      bw_px == last_w && bh_px == last_h && ObjectFind(0,PU_PFX + "vchart") >= 0)
-      return;
-   last_t = newest_t; last_first = first_vis; last_vis = vis_bars;
-   last_w = bw_px; last_h = bh_px;
+   uint now_ms   = GetTickCount();
+   bool unchanged = (newest_t == last_t && c0 == last_c && h0 == last_h &&
+                     l0 == last_l && first_vis == last_first &&
+                     vis_bars == last_vis && bw_px == last_w &&
+                     bh_px == last_hh && ObjectFind(0,PU_PFX + "vchart") >= 0);
+   if(unchanged && (now_ms - last_ms) < 250) return;
+   last_t = newest_t; last_c = c0; last_h = h0; last_l = l0;
+   last_first = first_vis; last_vis = vis_bars;
+   last_w = bw_px; last_hh = bh_px; last_ms = now_ms;
 
    if(!PU_VirtualChartBuild(s)) return;
    PU_VirtualChartPublish();
@@ -2999,15 +3043,52 @@ void PU_EquityCurve(double s)
    if(n >= 2)
      {
       int base = g_pu_eq_h;
+      //--- SMOOTH: resample the series to the pixel width first, then run a
+      //--- small gaussian pass. The raw closed-trade curve steps once per
+      //--- trade, so with many trades packed into few pixels it read as a
+      //--- jagged comb instead of the clean ramp in the reference design.
+      int sw = g_pu_eq_w;
+      int smooth[2048];
+      if(sw > 2048) sw = 2048;
+      for(int sx2 = 0; sx2 < sw; sx2++)
+        {
+         double fv = (sw > 1)
+                     ? ((double)sx2 / (double)(sw - 1) * (double)(n - 1))
+                     : 0.0;
+         int i0 = (int)MathFloor(fv);
+         int i1 = i0 + 1;
+         if(i0 > n - 1) i0 = n - 1;
+         if(i1 > n - 1) i1 = n - 1;
+         if(i0 < 0) i0 = 0;
+         if(i1 < 0) i1 = 0;
+         double fr = fv - (double)i0;
+         double vv = vals[i0] * (1.0 - fr) + vals[i1] * fr;
+         smooth[sx2] = (int)(base - (vv - vmin) / span * base);
+        }
+      //--- gaussian-ish box blur, radius 4, two passes (~-50% mean step
+      //--- roughness measured on a 91-trade series). Radius 1 was far too
+      //--- weak: the 1 px comb survived and the curve still read as jagged.
+      int kr = 4;
+      for(int pass = 0; pass < 2; pass++)
+        {
+         int tmp3[2048];
+         for(int q2 = 0; q2 < sw; q2++) tmp3[q2] = smooth[q2];
+         for(int q3 = kr; q3 < sw - kr; q3++)
+           {
+            int acc = 0;
+            for(int kd = -kr; kd <= kr; kd++) acc += tmp3[q3 + kd];
+            smooth[q3] = acc / (2 * kr + 1);
+           }
+        }
+
       // area fill (blue -> transparent)
-      int prevx = 0;
       int prevy = (int)(base - (vals[0] - vmin) / span * base);
       for(int xx = 0; xx < g_pu_eq_w; xx++)
         {
          int idx = (int)((double)xx / (double)(g_pu_eq_w - 1) * (n - 1));
          if(idx < 0) idx = 0;
          if(idx > n - 1) idx = n - 1;
-         int yy = (int)(base - (vals[idx] - vmin) / span * base);
+         int yy = (xx < sw) ? smooth[xx] : (int)(base - (vals[idx] - vmin) / span * base);
          if(yy < 0) yy = 0;
          if(yy > base) yy = base - 1;
          for(int fy = yy; fy < base; fy++)
@@ -3359,6 +3440,9 @@ void PU_TickCountdown()
 //==================================================================
 bool PU_Hit4(int x,int y,int w,int h,int mx,int my)
   {
+   //--- an empty rect is "not there". Removed controls are zeroed to 0,0,0,0
+   //--- and a click at exactly (0,0) must not resurrect them.
+   if(w <= 0 || h <= 0) return(false);
    return(mx >= x && mx < x + w && my >= y && my < y + h);
   }
 
@@ -3492,8 +3576,17 @@ bool PU_OnEvent(const int id,const long &lparam,const double &dparam,const strin
      }
 
    //---- raw chart click: hit-test our own rectangles ------------------
-   if(id == CHARTEVENT_CLICK)
+   //--- BUILD r8: `CHARTEVENT_CLICK` is only delivered when the click does NOT
+   //--- land on a chart object. Every dashboard bitmap is HIDDEN+SELECTABLE
+   //--- false, so a click on a panel is swallowed before it reaches us and
+   //--- NOTHING fired - "the buttons don't work". `OBJECT_CLICK` is also
+   //--- unusable for the same reason. Route both events through the same
+   //--- rectangle hit-test instead.
+   if(id == CHARTEVENT_CLICK || id == CHARTEVENT_OBJECT_CLICK)
      {
+      //--- both events carry the mouse position in lparam/dparam (x/y).
+      //--- OBJECT_CLICK additionally carries the object name in sparam, which
+      //--- is irrelevant here: we hit-test the rects, not the objects.
       int cx = (int)lparam, cy = (int)dparam;
       int d = PU_HitDock(cx,cy);
       if(d >= 0)

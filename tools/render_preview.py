@@ -325,7 +325,7 @@ def draw_chart(c, img, L, S, D):
 
     bx = ch.r - px(14, S)
     bw = px(32, S)
-    for kind in ("gear_small", "expand", "search"):
+    for kind in ("gear_small",):
         bx -= bw + px(6, S)
         c.rrect(bx, ch.y + px(8, S), bw, px(24, S), px(5, S), (34, 37, 44), (20, 22, 27))
         c.rframe(bx, ch.y + px(8, S), bw, px(24, S), px(5, S), (92, 97, 107), (58, 62, 70), (38, 41, 47), 235)

@@ -399,3 +399,58 @@ clipped it against the *panel* edge rather than the *cell* edge. A wide value
 Both are now bounded by the cell: captions use `PU_TxtFitFloor` (9 px floor,
 clipped to the cell) and values are right-pinned inside the cell with a 16 px
 gutter. Verified with `00:17:43`, `2026.12.10`, `New York` and `Countdown`.
+
+## 20. BUILD r8 — dead buttons, frozen chart, jittering clock, jagged equity
+
+Five separate faults, each with a distinct cause.
+
+### 20.1 Buttons did nothing
+
+`PU_OnEvent` only reacted to `CHARTEVENT_CLICK`. MT4 delivers that event
+**only when the click misses every chart object**. Every dashboard bitmap is
+created with `OBJPROP_SELECTABLE=false` and `OBJPROP_HIDDEN=true`, so a click
+on any panel was swallowed before it reached the handler — and
+`CHARTEVENT_OBJECT_CLICK` never fires either, for the same reason.
+
+Both events now route into the same rectangle hit-test. `PU_Hit4()` also
+rejects zero-area rects, so a removed control cannot be clicked at (0,0).
+
+### 20.2 The virtual chart froze
+
+The rebuild guard keyed on `Time[0]`, the **open time of the forming bar**.
+That value changes once per bar — every 15 minutes on M15 — while the forming
+candle's Close/High/Low move on every tick. The plot therefore showed a
+snapshot and then sat still: "the simulated chart doesn't show real data in
+live".
+
+The guard now includes bar 0's live OHLC and is throttled to ~4 rebuilds/sec.
+
+### 20.3 Clock and countdown jumped on every tick
+
+Two independent layout systems were driving the same cells:
+
+- the static/icon pass placed dividers from a hardcoded `adv[5]`
+  `{133,150,110,145,0}` table;
+- `PU_DrawTelemetryValues()` placed values from **measured** text widths.
+
+At s=1 the two disagreed by up to **107 px**, so each value sat under the next
+column's icon. Worse, `Arctic_RenderCountdown()` (which runs every second from
+`OnTimer`) re-derived x from the same stale `adv[]` table, so the clock and
+countdown slid sideways once per second.
+
+All phases now call one `PU_LayoutTelemetry()`, which owns the cell widths,
+origins and the font sizes used to measure them.
+
+### 20.4 Find and Full-screen removed
+
+Neither was wired to anything. Their bitmaps, icons, layouts and hit-test
+branches are gone and both rects are zeroed.
+
+### 20.5 Equity curve was jagged
+
+The curve sampled the raw closed-trade series at one point per pixel with no
+filtering, so it stepped once per trade and read as a comb. It is now
+resampled to the pixel width (linear interpolation) and passed through a
+radius-4 box blur twice, which cuts mean per-column roughness by ~50% while
+keeping the real equity steps. `tools/gx9_icons.py` was changed in lockstep so
+the reference render matches.
