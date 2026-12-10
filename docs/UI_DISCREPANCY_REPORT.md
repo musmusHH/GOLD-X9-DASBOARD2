@@ -348,3 +348,54 @@ counted rather than orphaned.
   working price panel look like a fake widget. It now reads
   `Demo Account` / `Live Account` / `Visual Tester` from `IsDemo()` and
   `IsTesting()`.
+
+## 19. BUILD r7 — the virtual chart is now actually virtual
+
+### 19.1 "I always see the real chart in the background"
+
+This was not a rendering glitch — it was the design. `PU_Punch()` cleared a
+fully transparent rectangle in the desk bitmap over the plot window, and MT4
+draws its own candles across the entire client area. The "chart panel" was
+therefore a **hole onto the native chart**, not a chart. Consequences:
+
+- Any scroll, pan or zoom of the terminal chart changed the dashboard's
+  "chart" immediately.
+- The panel could not be themed, gridded or styled — it borrowed whatever
+  the terminal was showing.
+- Panel geometry changes made the hole and the native plot disagree.
+
+Fix: `PU_VirtualChart()` rasterises the bars into its own ARGB buffer and
+publishes it as a bitmap label over `L_plot`:
+
+| Piece | Detail |
+|---|---|
+| Buffer | `g_pu_vc_buf[]`, sized to `L_plot[2] x L_plot[3]` |
+| Window | `CHART_FIRST_VISIBLE_BAR` / `CHART_VISIBLE_BARS`, so it follows the chart's pan/zoom |
+| Price range | min/max `High`/`Low` over exactly those bars, +4.5 % headroom |
+| Candles | wick + body, 1–9 px bodies, lit top edge on up bars |
+| Zoomed out | above 2.2 bars/px it switches to a hi/lo envelope, one column per pixel |
+| Grid | 5 horizontal dotted lines, 4 vertical |
+| Finish | vertical vignette so the plot sinks into the bezel |
+
+`PU_Punch()` was **deleted**, and both call sites now paint instead of punch.
+Nothing in the include is transparent any more, so the native chart cannot
+bleed into any panel — that is the structural fix, not a cosmetic one.
+
+The axes had to follow: `ChartTimePriceToXY()` describes the *native* chart,
+which no longer corresponds to the bitmap. The price ruler now maps from
+`g_pu_vc_hi`/`g_pu_vc_lo` using the same transform the raster used, and the
+time ruler maps from the raster's own bar indices.
+
+Z-order is now explicit instead of creation-order dependent:
+`backdrop = 5`, `vchart = 8`, all other bitmaps `10`, text `50`.
+
+### 19.2 Countdown overlapping its label
+
+`PU_DrawTelemetryValues()` left-anchored every value at its cell origin and
+clipped it against the *panel* edge rather than the *cell* edge. A wide value
+(`10:04`) grew straight through the next column's caption, and the long
+`Countdown` caption ran into its own value.
+
+Both are now bounded by the cell: captions use `PU_TxtFitFloor` (9 px floor,
+clipped to the cell) and values are right-pinned inside the cell with a 16 px
+gutter. Verified with `00:17:43`, `2026.12.10`, `New York` and `Countdown`.

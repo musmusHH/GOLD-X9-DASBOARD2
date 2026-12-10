@@ -292,10 +292,14 @@ def draw_telemetry(c, img, L, S, D):
     for i, (icon, lbl, val, col, adv, vsz) in enumerate(cells):
         iw = px(17, S)
         getattr(IC, icon)(c, x, t.y + px(15, S), iw, (200, 206, 216))
-        Tx(img, (x + iw + px(7, S), t.y + px(16, S)), lbl, px(12.5, S), (208, 214, 224), 500)
-        avail_w = (t.r - px(14, S)) - x
-        vsz2 = fit(px(vsz, S), val, avail_w, 700, px(12, S))
-        Tx(img, (x, t.y + px(40, S)), val, vsz2, col, 700)
+        # caption is clipped to its own cell, value is RIGHT-pinned inside it
+        cellw = px(adv, S) if adv > 0 else (t.r - x)
+        capw = max(cellw - iw - px(13, S), px(20, S))
+        Tx(img, (x + iw + px(7, S), t.y + px(16, S)), lbl,
+           fit(px(12.5, S), lbl, capw, 500, px(9, S)), (208, 214, 224), 500)
+        vmax = max(cellw - px(16, S), px(24, S))
+        vsz2 = fit(px(vsz, S), val, vmax, 700, px(10, S))
+        Tx(img, (x + cellw - px(8, S), t.y + px(40, S)), val, vsz2, col, 700, "ra")
         if adv > 0:
             nx = x + px(adv, S)
             c.vline(nx, t.y + px(16, S), t.b - px(17, S), (80, 74, 62), 170)
@@ -339,12 +343,20 @@ def draw_chart(c, img, L, S, D):
     c.rframe(pl.x, pl.y, pl.w, pl.h, px(3, S), (58, 62, 70), (40, 43, 50), (28, 30, 35), 255)
     # inner recess shadow
     c.hline(pl.x + 1, pl.x + pl.w - 2, pl.y + 1, (0, 0, 0), 120)
-    # candles (MQL4 renders the live chart here; the preview shows sample bars)
-    # candles live only inside the plot window
+    # VIRTUAL CHART: the EA rasterises its own bars into this rect
+    # (PU_VirtualChart); the native terminal chart is never visible.
+    for gi in range(1, 5):
+        yy = pl.y + pl.h * gi // 5
+        for gx in range(pl.x + 2, pl.r - 2, px(3, S)):
+            c.blend(gx, yy, (40, 47, 58), 190)
+    for gj in range(1, 4):
+        xx = pl.x + pl.w * gj // 4
+        for gy in range(pl.y + 2, pl.b - 2, px(3, S)):
+            c.blend(xx, gy, (34, 40, 50), 170)
     IC.candles(c, pl.x + px(2, S), pl.y + px(2, S), pl.w - px(4, S),
                pl.h - px(4, S))
-    # in-bezel price ruler: lighter strip between the plot and the bezel;
-    # MQL4 draws the same labels from ChartTimePriceToXY()
+    # in-bezel price ruler: labels are mapped from the virtual chart's own
+    # price window (g_pu_vc_hi / g_pu_vc_lo), so ticks line up with the bars
     rx0 = pl.r
     rx1 = ch.r - px(12, S)
     for xx in range(rx0, rx1):
@@ -378,7 +390,7 @@ def draw_chart(c, img, L, S, D):
         cell(tx0 + px(5, S), yy - px(7, S), txt,
              px(10.5, S), (255, 255, 255), 700, lw - px(9, S))
 
-    # time ruler under the plot (MQL4 places these with ChartTimePriceToXY)
+    # time ruler under the plot (MQL4 maps these from the raster bar indices)
     times = ["09 Dec 16:30", "09 Dec 17:30", "09 Dec 18:30", "09 Dec 19:30"]
     ty = pl.b + px(10, S)
     for k, ts in enumerate(times):

@@ -1,4 +1,4 @@
-// GOLD X9 PREMIUM UI - BUILD r6 (2026-12-10) - visible-range axes, honest chart label, axis decimals
+// GOLD X9 PREMIUM UI - BUILD r7 (2026-12-10) - virtual chart raster, no transparency, telemetry clip
 // BUILD r4, you are compiling a stale copy. MD5 must be checked against dist/.
 //+------------------------------------------------------------------+
 //|                                        Gold_X9_UI_Premium.mqh    |
@@ -175,6 +175,16 @@ string d_clock = "", d_cd = "", d_date = "";
 string g_pu_cd_text = "00:00";
 int    g_pu_eq_w = 0, g_pu_eq_h = 0;
 uint   g_pu_eq_buf[];
+
+//--- virtual chart raster (own pixel buffer, published as a bitmap label) ---
+int    g_pu_vc_w = 0, g_pu_vc_h = 0;
+uint   g_pu_vc_buf[];
+int    g_pu_vc_drawn = 0;      // bars rendered on the last rebuild
+int    g_pu_vc_first = 0;      // newest bar in the raster (CHART_SHIFT aware)
+double g_pu_vc_hi = 0.0, g_pu_vc_lo = 0.0;
+int    g_pu_vc_bat = 0;        // bars-per-pixel bucket count used for LOD
+datetime g_pu_vc_last_bar = 0; // newest bar time at last rebuild
+int    g_pu_vc_last_w = -1, g_pu_vc_last_h = -1;
 
 //==================================================================
 // 2b. RESOURCE REGISTRY
@@ -477,19 +487,14 @@ void PU_BottomRimLight(int x,int y,int w,int h,double bright)
 //==================================================================
 //--- make a rect of the current buffer fully transparent, so the native
 //--- candles underneath show through the dashboard ("window in the bezel")
-void PU_Punch(int x,int y,int w,int h)
-  {
-   for(int j = y; j < y + h; j++)
-     {
-      if(j < 0 || j >= g_pu_bh) continue;
-      int row = j * g_pu_bw;
-      for(int i = x; i < x + w; i++)
-        {
-         if(i < 0 || i >= g_pu_bw) continue;
-         g_pu_buf[row + i] = 0;
-        }
-     }
-  }
+//--- PU_Punch() was removed in BUILD r7. It punched fully transparent
+//--- windows into the desk bitmap so the terminal's own candles showed
+//--- through the chart bezel. That is what made the dashboard look like it
+//--- was "always showing the real chart in the background": the price panel
+//--- was a window onto the native chart, not a chart of its own.
+//--- The plot is now rasterised by PU_VirtualChart(); nothing in this file
+//--- is transparent, so the native chart cannot bleed into any panel.
+
 
 //--- translucent dark plate behind the in-panel price ruler
 void PU_AxisPlate(int x,int y,int w,int h,int fade)
@@ -1862,9 +1867,11 @@ void PU_DrawChart(double s)
    I_Expand(L_expand[0] - r[0] + (int)(8 * s),L_expand[1] - r[1] + (int)(4 * s),(int)(16 * s),C'214,219,229');
    I_Search(L_zoom[0] - r[0] + (int)(8 * s),L_zoom[1] - r[1] + (int)(4 * s),(int)(16 * s),C'214,219,229');
    I_Dot(L_replay[0] - r[0] + (int)(15 * s),L_replay[1] - r[1] + (int)(12 * s),MathMax(3,(int)(5 * s)),PU_GREEN);
-   //--- plotting surface: the hole where the native candles live
+   //--- plotting surface: painted, NOT punched. The virtual chart bitmap is
+   //--- published on top of this rect, so the terminal's own candles must be
+   //--- fully covered - any transparency here leaks the native chart through.
    int px_ = L_plot[0] - r[0], py_ = L_plot[1] - r[1];
-   PU_Punch(px_ + 1,py_ + 1,L_plot[2] - 2,L_plot[3] - 2);
+   PU_VcFill(px_ + 1,py_ + 1,px_ + L_plot[2] - 2,py_ + L_plot[3] - 2,PU_ArgbC(C'5,7,10',255));
    PU_RFrame(px_,py_,L_plot[2],L_plot[3],(int)(3 * s),C'58,62,70',C'40,43,50',C'28,30,35',255);
    //--- the ruler column between plot and bezel stays a flat, slightly
    //--- lighter strip so the price labels always read cleanly
@@ -2464,13 +2471,26 @@ void PU_DrawTelemetryValues(double s)
    for(int i = 0; i < 5; i++)
      {
       int iw = (int)(17 * s);
-      PU_TxtFit("telL" + IntegerToString(i),lbl[i],x + iw + (int)(7 * s),r[1] + (int)(16 * s),
-                C'208,214,224',lfs,cellw[i] - iw - (int)(7 * s),false,PU_FONT,ANCHOR_LEFT_UPPER);
+      //--- the caption starts after the icon; the value starts at the cell
+      //--- origin. Both are CLIPPED to their cell, never to the panel, so a
+      //--- long caption ("Countdown") can no longer run into the value of the
+      //--- next column.
+      int capw = cellw[i] - iw - (int)(13 * s);
+      if(capw < (int)(20 * s)) capw = (int)(20 * s);
+      PU_TxtFitFloor("telL" + IntegerToString(i),lbl[i],
+                     x + iw + (int)(7 * s),r[1] + (int)(16 * s),
+                     C'208,214,224',lfs,capw,(int)MathRound(9 * s),false,PU_FONT,
+                     ANCHOR_LEFT_UPPER);
       color vc = (i == 2) ? PU_GOLD_L : PU_TXT_HI;
-      int vmax = cellw[i] - (int)(10 * s);
+      //--- values are right-pinned inside their cell with a real gutter. Left
+      //--- anchored values used to grow straight through the next caption.
+      int vmax = cellw[i] - (int)(16 * s);
       if(vmax < (int)(24 * s)) vmax = (int)(24 * s);
-      PU_TxtFit("telV" + IntegerToString(i),val[i],x,r[1] + (int)(40 * s),vc,
-                (i == 2) ? (int)MathRound(20 * s) : cfs,vmax,true,PU_MONO,ANCHOR_LEFT_UPPER);
+      int vfs = (i == 2) ? (int)MathRound(20 * s) : cfs;
+      PU_TxtFitFloor("telV" + IntegerToString(i),val[i],
+                     x + cellw[i] - (int)(8 * s),r[1] + (int)(40 * s),vc,
+                     vfs,vmax,(int)MathRound(10 * s),true,PU_MONO,
+                     ANCHOR_RIGHT_UPPER);
       x += cellw[i];
      }
   }
@@ -2609,6 +2629,301 @@ void PU_EqBlend(int x,int y,int r,int g,int b,int a)
    int ng = (g * a + dg * (255 - a)) / 255;
    int nb = (b * a + db * (255 - a)) / 255;
    g_pu_eq_buf[i] = PU_Argb(255,(uchar)nr,(uchar)ng,(uchar)nb);
+  }
+
+//==================================================================
+// 13b. VIRTUAL CHART - the price panel is a real raster here, not a
+//      window onto the terminal's own chart.
+//
+//  Why: the bezel used to have a transparent hole punched in it so the
+//  native candles showed through. That works, but it means the "chart"
+//  is whatever the terminal happens to be showing - any pan, scroll or
+//  zoom leaks straight into the dashboard, and the panel cannot be
+//  themed. This module rasterises the bars into its own ARGB buffer and
+//  publishes it as a bitmap label, so the panel is self-contained: it
+//  paints its own background, grid, candles and overlays.
+//==================================================================
+void PU_VcPx(int x,int y,uint v)
+  {
+   if(x < 0 || y < 0 || x >= g_pu_vc_w || y >= g_pu_vc_h) return;
+   g_pu_vc_buf[y * g_pu_vc_w + x] = v;
+  }
+
+void PU_VcBlend(int x,int y,int r,int g,int b,int a)
+  {
+   if(x < 0 || y < 0 || x >= g_pu_vc_w || y >= g_pu_vc_h) return;
+   if(a <= 0) return;
+   if(a > 255) a = 255;
+   int i = y * g_pu_vc_w + x;
+   uint d = g_pu_vc_buf[i];
+   int dr = (int)((d >> 16) & 0xFF), dg = (int)((d >> 8) & 0xFF), db = (int)(d & 0xFF);
+   int nr = (r * a + dr * (255 - a)) / 255;
+   int ng = (g * a + dg * (255 - a)) / 255;
+   int nb = (b * a + db * (255 - a)) / 255;
+   g_pu_vc_buf[i] = PU_Argb(255,(uchar)nr,(uchar)ng,(uchar)nb);
+  }
+
+void PU_VcFill(int x0,int y0,int x1,int y1,uint v)
+  {
+   if(x0 < 0) x0 = 0;
+   if(y0 < 0) y0 = 0;
+   if(x1 > g_pu_vc_w - 1) x1 = g_pu_vc_w - 1;
+   if(y1 > g_pu_vc_h - 1) y1 = g_pu_vc_h - 1;
+   for(int y = y0; y <= y1; y++)
+     {
+      int row = y * g_pu_vc_w;
+      for(int x = x0; x <= x1; x++)
+         g_pu_vc_buf[row + x] = v;
+     }
+  }
+
+void PU_VcVLine(int x,int y0,int y1,uint v)
+  {
+   if(x < 0 || x >= g_pu_vc_w) return;
+   if(y0 > y1) { int t = y0; y0 = y1; y1 = t; }
+   if(y0 < 0) y0 = 0;
+   if(y1 > g_pu_vc_h - 1) y1 = g_pu_vc_h - 1;
+   for(int y = y0; y <= y1; y++) g_pu_vc_buf[y * g_pu_vc_w + x] = v;
+  }
+
+void PU_VcHLine(int x0,int x1,int y,uint v)
+  {
+   if(y < 0 || y >= g_pu_vc_h) return;
+   if(x0 > x1) { int t = x0; x0 = x1; x1 = t; }
+   if(x0 < 0) x0 = 0;
+   if(x1 > g_pu_vc_w - 1) x1 = g_pu_vc_w - 1;
+   int row = y * g_pu_vc_w;
+   for(int x = x0; x <= x1; x++) g_pu_vc_buf[row + x] = v;
+  }
+
+//--- vertical fade so the plot sinks into the panel at the bottom edge
+void PU_VcVignette()
+  {
+   int rows = g_pu_vc_h / 3;
+   for(int y = g_pu_vc_h - rows; y < g_pu_vc_h; y++)
+     {
+      int d = y - (g_pu_vc_h - rows);
+      int a = (int)(70.0 * (double)d / (double)(rows > 0 ? rows : 1));
+      int row = y * g_pu_vc_w;
+      for(int x = 0; x < g_pu_vc_w; x++)
+        {
+         uint v = g_pu_vc_buf[row + x];
+         int r = (int)((v >> 16) & 0xFF), g = (int)((v >> 8) & 0xFF), b = (int)(v & 0xFF);
+         g_pu_vc_buf[row + x] = PU_Argb(255,(uchar)(r * (255 - a) / 255),
+                                        (uchar)(g * (255 - a) / 255),
+                                        (uchar)(b * (255 - a) / 255));
+        }
+     }
+  }
+
+//+------------------------------------------------------------------+
+//| Rasterise the visible bars into g_pu_vc_buf                      |
+//|                                                                  |
+//| Bars are addressed the way the chart addresses them: index 0 is  |
+//| the newest bar, and CHART_SHIFT (when the user scrolls back) and  |
+//| CHART_FIRST_VISIBLE_BAR give the window. Because the whole panel  |
+//| is a raster, the terminal's own chart can show anything at all.   |
+//+------------------------------------------------------------------+
+bool PU_VirtualChartBuild(double s)
+  {
+   int bw_px = L_plot[2];
+   int bh_px = L_plot[3];
+   if(bw_px < 24 || bh_px < 24) return(false);
+   int avail = MathMin(Bars, ArraySize(Close));
+   if(avail < 2) return(false);
+
+   //--- cap the buffer: a full-chart-rect bitmap is fine but pointless
+   if(bw_px != g_pu_vc_w || bh_px != g_pu_vc_h)
+     {
+      g_pu_vc_w = bw_px;
+      g_pu_vc_h = bh_px;
+      ArrayResize(g_pu_vc_buf,g_pu_vc_w * g_pu_vc_h);
+     }
+   int total = g_pu_vc_w * g_pu_vc_h;
+   for(int i = 0; i < total; i++) g_pu_vc_buf[i] = PU_ArgbC(C'5,7,10',255);
+
+   //--- which bars are on screen? --------------------------------
+   //--- CHART_FIRST_VISIBLE_BAR is the index of the LEFTMOST visible bar
+   //--- counted from the right edge (0 = newest). It already respects
+   //--- CHART_SHIFT, so scrolling back moves it without extra handling.
+   int first_vis = (int)ChartGetInteger(0,CHART_FIRST_VISIBLE_BAR,0);
+   int vis_bars  = (int)ChartGetInteger(0,CHART_VISIBLE_BARS,0);
+
+   if(vis_bars < 2 || first_vis < 1 || first_vis >= avail)
+     {
+      //--- no usable chart geometry (detached window, tiny panel, or the
+      //--- chart is still loading): fall back to the newest N bars so the
+      //--- panel never renders empty
+      vis_bars  = MathMin(avail,180);
+      first_vis = vis_bars - 1;
+     }
+   int newest = MathMin(first_vis,avail - 1);
+   int oldest = MathMax(0,newest - (vis_bars - 1));
+   int nb = newest - oldest + 1;
+   if(nb < 2) return(false);
+
+   //--- price window over exactly the visible bars ---------------
+   double hi = High[newest], lo = Low[newest];
+   for(int k = oldest; k <= newest; k++)
+     {
+      if(High[k] > hi) hi = High[k];
+      if(Low[k]  < lo) lo = Low[k];
+     }
+   if(hi <= lo) { hi = lo + Point * 10.0; }
+   double pad = (hi - lo) * 0.045;              // headroom for the level tags
+   hi += pad;
+   lo -= pad;
+   double rng = hi - lo;
+   if(rng <= 0.0) rng = 1.0;
+   g_pu_vc_hi = hi;
+   g_pu_vc_lo = lo;
+   g_pu_vc_first = newest;
+   g_pu_vc_drawn = nb;
+
+   //--- horizontal grid: 5 lines, dotted, one every 1/4 ----------
+   for(int gi = 1; gi < 5; gi++)
+     {
+      int gy = (int)((double)bh_px * (double)gi / 5.0);
+      for(int gx = 0; gx < bw_px; gx += 3)
+         PU_VcBlend(gx,gy,40,47,58,190);
+     }
+   //--- vertical grid: 4 columns
+   for(int gj = 1; gj < 4; gj++)
+     {
+      int gx2 = (int)((double)bw_px * (double)gj / 4.0);
+      for(int gy2 = 0; gy2 < bh_px; gy2 += 3)
+         PU_VcBlend(gx2,gy2,34,40,50,170);
+     }
+
+   //--- bars -----------------------------------------------------
+   //--- two rendering modes: one bar per column (crisp candles) or, when
+   //--- zoomed out past one bar per pixel, a hi/lo envelope per column.
+   double bars_per_px = (double)nb / (double)bw_px;
+   g_pu_vc_bat = (int)(bars_per_px + 0.5);
+   bool envelope = (bars_per_px > 2.2);
+   uint up_body = PU_ArgbC(C'34,226,122',255), dn_body = PU_ArgbC(C'255,74,92',255);
+   uint up_wick = PU_ArgbC(C'96,240,168',255), dn_wick = PU_ArgbC(C'255,132,144',255);
+
+   if(!envelope)
+     {
+      int spacing = (int)MathFloor((double)bw_px / (double)nb);
+      if(spacing < 1) spacing = 1;
+      int bodyw = spacing - 1;
+      if(bodyw < 1) bodyw = 1;
+      if(bodyw > 9) bodyw = 9;
+      for(int bi = 0; bi < nb; bi++)
+        {
+         int k = oldest + bi;
+         int x = (int)((double)bi * (double)bw_px / (double)nb);
+         double o = Open[k], c = Close[k], hh = High[k], ll = Low[k];
+         bool up = (c >= o);
+         int yh = (int)((hi - hh) / rng * (double)(bh_px - 1));
+         int yl = (int)((hi - ll) / rng * (double)(bh_px - 1));
+         int yo = (int)((hi - o)  / rng * (double)(bh_px - 1));
+         int yc = (int)((hi - c)  / rng * (double)(bh_px - 1));
+         if(yh < 0) yh = 0;
+         if(yl > bh_px - 1) yl = bh_px - 1;
+         //--- wick
+         int wx = x + bodyw / 2;
+         PU_VcVLine(wx,yh,yl,up ? up_wick : dn_wick);
+         //--- body
+         int ytop = MathMin(yo,yc), ybot = MathMax(yo,yc);
+         if(ybot - ytop < 1) ybot = ytop + 1;
+         uint col = up ? up_body : dn_body;
+         for(int bx = x; bx < x + bodyw && bx < bw_px; bx++)
+           {
+            PU_VcVLine(bx,ytop,ybot,col);
+            //--- a single lighter pixel along the top edge gives the body
+            //--- a lit rim without a second full pass
+            if(up) PU_VcPx(bx,ytop,PU_ArgbC(C'150,255,198',255));
+           }
+        }
+     }
+   else
+     {
+      //--- hi/lo envelope: one column per pixel bucket
+      int per = (int)MathCeil(bars_per_px);
+      if(per < 1) per = 1;
+      for(int x3 = 0; x3 < bw_px; x3++)
+        {
+         int start = oldest + (int)((double)x3 * bars_per_px);
+         int end   = oldest + (int)((double)(x3 + 1) * bars_per_px) - 1;
+         if(end < start) end = start;
+         if(end > newest) end = newest;
+         if(start > newest) break;
+         double bhi = High[start], blo = Low[start];
+         double bop = Open[start];
+         for(int q = start; q <= end; q++)
+           {
+            if(High[q] > bhi) bhi = High[q];
+            if(Low[q]  < blo) blo = Low[q];
+           }
+         double bcls = Close[end];
+         bool up2 = (bcls >= bop);
+         int yh3 = (int)((hi - bhi) / rng * (double)(bh_px - 1));
+         int yl3 = (int)((hi - blo) / rng * (double)(bh_px - 1));
+         if(yh3 < 0) yh3 = 0;
+         if(yl3 > bh_px - 1) yl3 = bh_px - 1;
+         if(yl3 <= yh3) yl3 = yh3 + 1;
+         PU_VcBlend(x3,yh3,(up2 ? 96 : 255),(up2 ? 240 : 132),(up2 ? 168 : 144),210);
+         PU_VcBlend(x3,yl3,(up2 ? 96 : 255),(up2 ? 240 : 132),(up2 ? 168 : 144),210);
+         for(int fy2 = yh3; fy2 <= yl3; fy2++)
+            PU_VcBlend(x3,fy2,(up2 ? 34 : 255),(up2 ? 226 : 74),(up2 ? 122 : 92),120);
+        }
+     }
+
+   PU_VcVignette();
+   return(true);
+  }
+
+//+------------------------------------------------------------------+
+//| Publish the raster as the plot bitmap                            |
+//+------------------------------------------------------------------+
+void PU_VirtualChartPublish()
+  {
+   if(g_pu_vc_w < 8 || g_pu_vc_h < 8) return;
+   string res = "::GX9P_VC_" + IntegerToString(ChartID());
+   if(!ResourceCreate(res,g_pu_vc_buf,(uint)g_pu_vc_w,(uint)g_pu_vc_h,0,0,
+                      (uint)g_pu_vc_w,COLOR_FORMAT_ARGB_NORMALIZE))
+      return;
+   PU_RegRes(res);
+   string nm = PU_PFX + "vchart";
+   if(ObjectFind(0,nm) < 0)
+     {
+      ObjectCreate(0,nm,OBJ_BITMAP_LABEL,0,0,0);
+      ObjectSetInteger(0,nm,OBJPROP_CORNER,CORNER_LEFT_UPPER);
+      ObjectSetInteger(0,nm,OBJPROP_BACK,false);
+      ObjectSetInteger(0,nm,OBJPROP_SELECTABLE,false);
+      ObjectSetInteger(0,nm,OBJPROP_HIDDEN,true);
+     }
+   ObjectSetString(0,nm,OBJPROP_BMPFILE,0,res);
+   ObjectSetString(0,nm,OBJPROP_BMPFILE,1,res);
+   ObjectSetInteger(0,nm,OBJPROP_XDISTANCE,L_plot[0]);
+   ObjectSetInteger(0,nm,OBJPROP_YDISTANCE,L_plot[1]);
+   ObjectSetInteger(0,nm,OBJPROP_XSIZE,g_pu_vc_w);
+   ObjectSetInteger(0,nm,OBJPROP_YSIZE,g_pu_vc_h);
+  }
+
+//+------------------------------------------------------------------+
+//| Refresh the virtual chart (cheap guard - rebuild only on change) |
+//+------------------------------------------------------------------+
+void PU_VirtualChart(double s)
+  {
+   int bw_px = L_plot[2], bh_px = L_plot[3];
+   if(bw_px < 24 || bh_px < 24) return;
+   datetime newest_t = (Bars > 0) ? Time[0] : 0;
+   static datetime last_t = 0;
+   static int last_first = -1, last_vis = -1, last_w = -1, last_h = -1;
+   int first_vis = (int)ChartGetInteger(0,CHART_FIRST_VISIBLE_BAR,0);
+   int vis_bars  = (int)ChartGetInteger(0,CHART_VISIBLE_BARS,0);
+   if(newest_t == last_t && first_vis == last_first && vis_bars == last_vis &&
+      bw_px == last_w && bh_px == last_h && ObjectFind(0,PU_PFX + "vchart") >= 0)
+      return;
+   last_t = newest_t; last_first = first_vis; last_vis = vis_bars;
+   last_w = bw_px; last_h = bh_px;
+
+   if(!PU_VirtualChartBuild(s)) return;
+   PU_VirtualChartPublish();
   }
 
 void PU_EquityCurve(double s)
@@ -2899,8 +3214,20 @@ void PU_Restack()
       string nm = ObjectName(0,i,-1,-1);
       if(StringFind(nm,PU_PFX) != 0) continue;
       int typ = ObjectType(nm);
-      if(typ == OBJ_BITMAP_LABEL) ObjectSetInteger(0,nm,OBJPROP_ZORDER,10);
-      else                        ObjectSetInteger(0,nm,OBJPROP_ZORDER,50);
+      if(typ != OBJ_BITMAP_LABEL)
+        {
+         ObjectSetInteger(0,nm,OBJPROP_ZORDER,50);
+         continue;
+        }
+      //--- bitmaps get three explicit layers so overlap is deterministic and
+      //--- never depends on creation order:
+      //---   5  page/desk backdrop
+      //---   8  the virtual price plot (sits inside the chart bezel)
+      //---  10  panels, cards, gauges, dock - everything that must cover it
+      int z = 10;
+      if(StringFind(nm,PU_PFX + "backdrop") == 0)      z = 5;
+      else if(StringFind(nm,PU_PFX + "vchart") == 0)   z = 8;
+      ObjectSetInteger(0,nm,OBJPROP_ZORDER,z);
      }
   }
 
@@ -2933,6 +3260,7 @@ void PU_Render()
    //--- text pass used to bury their own numbers.
    PU_DrawDockStates(s);
    PU_DrawEquityCharts(s);
+   PU_VirtualChart(s);        // rasterise + publish the price plot
    PU_EquityCurve(s);
    PU_DrawRiskGauges(s);
 
@@ -3390,12 +3718,12 @@ void PU_DrawPageBackdrop()
    //--- punch the plot window: everything else is an opaque desk
    if(L_plot[2] > 8 && L_plot[3] > 8)
      {
-      //--- only the plot window is transparent. MT4 paints candles across the
-      //--- whole client area, so this opaque desk is what clips them to the
-      //--- bezel; the ruler strip to its right stays opaque and carries the
-      //--- dashboard's own price labels (the native scale is hidden because
-      //--- it would land on top of the right-hand panels)
-      PU_Punch(L_plot[0] + 2,L_plot[1] + 2,L_plot[2] - 4,L_plot[3] - 4);
+      //--- NOTE: the plot window used to be punched transparent here so the
+      //--- native candles showed through. That is what the user kept seeing:
+      //--- "always the real chart in the background". The dashboard now
+      //--- rasterises its own candles (PU_VirtualChart), so this desk stays
+      //--- fully opaque and nothing of the terminal chart can bleed in.
+      ;
      }
 
    string res = "::GX9P_BG_" + IntegerToString(ChartID());
@@ -3436,13 +3764,18 @@ void PU_DrawPriceAxis(double s)
    int y_top    = L_plot[1];
    int y_bot    = L_plot[1] + L_plot[3];
 
-   int bars = MathMin(300,Bars);
-   if(bars < 2) return;
-   double hi = High[iHighest(Symbol(),0,MODE_HIGH,bars,0)];
-   double lo = Low[iLowest(Symbol(),0,MODE_LOW,bars,0)];
+   //--- the price window is the one the virtual chart rasterised, so the
+   //--- ruler ticks line up with the candles exactly
+   double hi = g_pu_vc_hi, lo = g_pu_vc_lo;
+   if(hi <= lo)
+     {
+      int bars = MathMin(300,Bars);
+      if(bars < 2) return;
+      hi = High[iHighest(Symbol(),0,MODE_HIGH,bars,0)];
+      lo = Low[iLowest(Symbol(),0,MODE_LOW,bars,0)];
+     }
    if(hi <= lo) { hi = High[0]; lo = Low[0]; }
-   double pad = (hi - lo) * 0.02;
-   hi += pad; lo -= pad;
+   if(hi <= lo) return;
 
    //--- "nice" step: 1/2/5 x 10^n
    double raw = (hi - lo) / 5.0;
@@ -3460,63 +3793,61 @@ void PU_DrawPriceAxis(double s)
    if(step < 1.0)   pd = 1;
    if(step < 0.1)   pd = 2;
    if(step < 0.01)  pd = 3;
-   double first = MathCeil(lo / step) * step;
    int k = 0;
    int last_y = -1000;
+   double first = MathCeil(lo / step) * step;
    for(double p = first; p <= hi && k < 12; p += step)
      {
-      int x = 0, y = 0;
-      if(!ChartTimePriceToXY(0,0,Time[0],p,x,y)) continue;
-      if(y < y_top + 6 || y > y_bot - 8) continue;
-      //--- same 13px collision guard the equity curve uses
-      if(MathAbs(y - last_y) < 13) continue;
-      last_y = y;
-      int rel = y - y_top;
+      //--- map price -> row inside the plot rect (same transform the
+      //--- raster used), then offset into the full chart rect
+      int rel = (int)((hi - p) / (hi - lo) * (double)(L_plot[3] - 1));
+      if(rel < 4 || rel > L_plot[3] - 8) continue;
+      int abs_y = L_plot[1] + rel;
+      if(MathAbs(abs_y - last_y) < 13) continue;    // 13px collision guard
+      last_y = abs_y;
       PU_TxtA("axP" + IntegerToString(k),DoubleToString(p,pd),
-              L_axis[0] + L_axis[2] - (int)MathRound(7 * s),rel - (int)MathRound(7 * s),
+              L_axis[0] + L_axis[2] - (int)MathRound(7 * s),abs_y - (int)MathRound(7 * s),
               PU_TXT_MUT,fs,false,PU_MONO,ANCHOR_RIGHT_UPPER);
       k++;
      }
    for(int c = k; c < 12; c++) ObjectDelete(0,PU_PFX + "t_axP" + IntegerToString(c));
 
    //--- time axis under the plot -------------------------------------
-   //--- The old code sampled a hardcoded 120-bar window. On a chart zoomed
-   //--- out further than that, three of the four samples were still valid but
-   //--- the cull test threw them away, leaving a single lonely timestamp.
-   //--- Derive the range from what the chart actually shows instead.
-   int first_vis = (int)ChartGetInteger(0,CHART_FIRST_VISIBLE_BAR,0);
-   int vis_bars  = (int)ChartGetInteger(0,CHART_VISIBLE_BARS,0);
-   if(vis_bars < 2 || first_vis < 1)
-     {
-      first_vis = MathMax(1,MathMin(300,Bars - 1));
-      vis_bars  = MathMin(Bars,first_vis + 1);
-     }
-   if(first_vis > Bars - 1) first_vis = Bars - 1;
-   int ty = y_bot;
+   //--- Coordinates now come from the virtual chart's own bar mapping, not
+   //--- from ChartTimePriceToXY(): the bitmap is its own coordinate space.
    int n_t = 4;
-   int drawn = 0;
-   for(int t = 0; t < n_t; t++)
+   int nb  = (g_pu_vc_drawn > 1) ? g_pu_vc_drawn : 0;
+   int ty  = L_plot[1] + L_plot[3];
+   if(nb > 1)
      {
-      //--- left edge is first_vis, right edge is first_vis - (vis_bars - 1)
-      int idx = first_vis - (int)((double)(vis_bars - 1) * (double)t / (double)(n_t - 1) + 0.5);
-      if(idx < 0) idx = 0;
-      if(idx > Bars - 1) idx = Bars - 1;
-      datetime tt = Time[idx];
-      int x2 = 0, y2 = 0;
-      if(!ChartTimePriceToXY(0,0,tt,Close[idx],x2,y2)) continue;
-      if(x2 < L_plot[0] - 2 || x2 > x_plot_r + 2) continue;
-      ENUM_ANCHOR_POINT an = (t == 0) ? ANCHOR_LEFT_UPPER
-                                     : ((t == n_t - 1) ? ANCHOR_RIGHT_UPPER : ANCHOR_UPPER);
-      int maxw = (int)((double)L_plot[2] / 3.0 - 4.0 * s);
-      PU_TxtFit("axT" + IntegerToString(drawn),
-                TimeToString(tt,TIME_DATE | TIME_MINUTES),
-                x2,ty + (int)MathRound(5 * s),PU_TXT_MUT,
-                (int)MathRound(11.5 * s),maxw,false,PU_FONT,an);
-      drawn++;
+      int newest = g_pu_vc_first;
+      int oldest = newest - (nb - 1);
+      if(oldest < 0) oldest = 0;
+      int    slot[4];
+      int    bx4[4];
+      string tx4[4];
+      int drawn = 0;
+      for(int t2 = 0; t2 < n_t; t2++)
+        {
+         int bk = oldest + (int)((double)(nb - 1) * (double)t2 / (double)(n_t - 1) + 0.5);
+         if(bk < 0) bk = 0;
+         if(bk > Bars - 1) bk = Bars - 1;
+         int x4 = L_plot[0] + (int)((double)L_plot[2] * (double)(bk - oldest) / (double)(nb - 1) + 0.5);
+         ENUM_ANCHOR_POINT an2 = (t2 == 0) ? ANCHOR_LEFT_UPPER
+                                          : ((t2 == n_t - 1) ? ANCHOR_RIGHT_UPPER : ANCHOR_UPPER);
+         int maxw2 = (int)((double)L_plot[2] / 3.5);
+         PU_TxtFit("axT" + IntegerToString(drawn),
+                   TimeToString(Time[bk],TIME_DATE | TIME_MINUTES),
+                   x4,ty + (int)MathRound(5 * s),PU_TXT_MUT,
+                   (int)MathRound(11.5 * s),maxw2,false,PU_FONT,an2);
+         drawn++;
+        }
+      for(int c2 = drawn; c2 < n_t; c2++) ObjectDelete(0,PU_PFX + "t_axT" + IntegerToString(c2));
      }
-   for(int c2 = drawn; c2 < n_t; c2++) ObjectDelete(0,PU_PFX + "t_axT" + IntegerToString(c2));
-   //--- sweep the four slots the previous build used
-   for(int c3 = 0; c3 < 4; c3++) ObjectDelete(0,PU_PFX + "t_axT" + IntegerToString(c3));
+   else
+     {
+      for(int c3 = 0; c3 < 4; c3++) ObjectDelete(0,PU_PFX + "t_axT" + IntegerToString(c3));
+     }
   }
 
 #endif // GOLD_X9_UI_PREMIUM_MQH

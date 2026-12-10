@@ -1,4 +1,4 @@
-// GOLD X9 EA v5.44 ARCTIC/PREMIUM - BUILD r6 (2026-12-10) - magic resolved before history scan
+// GOLD X9 EA v5.44 ARCTIC/PREMIUM - BUILD r7 (2026-12-10) - virtual chart
 //+------------------------------------------------------------------+
 //|                        Gold_X9_EA_MT4-v5.44_Arctic.mq4           |
 //|                                    Copyright 2026, Gold X9 System |
