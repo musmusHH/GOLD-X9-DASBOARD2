@@ -1,4 +1,4 @@
-// GOLD X9 EA v5.44 ARCTIC/PREMIUM - BUILD r8 (2026-12-10) - countdown jitter fixed
+// GOLD X9 EA v5.44 ARCTIC/PREMIUM - BUILD r9 (2026-12-10) - live bar window, click diagnostics
 //+------------------------------------------------------------------+
 //|                        Gold_X9_EA_MT4-v5.44_Arctic.mq4           |
 //|                                    Copyright 2026, Gold X9 System |

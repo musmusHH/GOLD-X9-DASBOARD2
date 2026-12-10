@@ -1,4 +1,4 @@
-// GOLD X9 PREMIUM UI - BUILD r8 (2026-12-10) - click routing, live chart ticks, smooth equity, telemetry alignment
+// GOLD X9 PREMIUM UI - BUILD r9 (2026-12-10) - clickable panels, corrected bar window, telemetry absolute coords
 // BUILD r4, you are compiling a stale copy. MD5 must be checked against dist/.
 //+------------------------------------------------------------------+
 //|                                        Gold_X9_UI_Premium.mqh    |
@@ -92,6 +92,7 @@ bool   g_pu_built = false;
 string g_pu_res_list[256];
 int    g_pu_res_n = 0;
 int    g_pu_dock_hover = -1;
+int    g_pu_mx = -1, g_pu_my = -1;   // last known cursor, cached from MOUSE_MOVE
 int    g_pu_cmdb_hover = -1;
 string g_pu_last_action = "";
 int    g_pu_dock_state  = -1;
@@ -1552,9 +1553,18 @@ bool PU_Publish(string name,int x,int y,int w,int h)
       ObjectCreate(0,name,OBJ_BITMAP_LABEL,0,0,0);
       ObjectSetInteger(0,name,OBJPROP_CORNER,CORNER_LEFT_UPPER);
       ObjectSetInteger(0,name,OBJPROP_BACK,false);
-      ObjectSetInteger(0,name,OBJPROP_SELECTABLE,false);
+      //--- BUILD r9: SELECTABLE and HIDDEN control whether a click on this
+      //--- object produces a CHARTEVENT_OBJECT_CLICK. With SELECTABLE=false
+      //--- the terminal consumes the click and sends NOTHING - neither
+      //--- OBJECT_CLICK nor CHARTEVENT_CLICK - which is why every button was
+      //--- dead while drag/drop of the chart still worked.
+      //--- SELECTABLE=true makes the object clickable; SELECTED=false keeps it
+      //--- out of the selection so it cannot be dragged. The mouse handler
+      //--- forwards CHARTEVENT_MOUSE_MOVE separately, so hover/drag of the
+      //--- chart itself is unaffected.
+      ObjectSetInteger(0,name,OBJPROP_SELECTABLE,true);
       ObjectSetInteger(0,name,OBJPROP_SELECTED,false);
-      ObjectSetInteger(0,name,OBJPROP_HIDDEN,true);
+      ObjectSetInteger(0,name,OBJPROP_HIDDEN,false);
      }
    ObjectSetInteger(0,name,OBJPROP_ZORDER,10);
    ObjectSetString(0,name,OBJPROP_BMPFILE,0,res);
@@ -1584,8 +1594,9 @@ void PU_Txt(string key,string text,int x,int y,color clr,int fs,bool bold,string
       ObjectCreate(0,nm,OBJ_LABEL,0,0,0);
       ObjectSetInteger(0,nm,OBJPROP_CORNER,CORNER_LEFT_UPPER);
       ObjectSetInteger(0,nm,OBJPROP_BACK,false);
-      ObjectSetInteger(0,nm,OBJPROP_SELECTABLE,false);
-      ObjectSetInteger(0,nm,OBJPROP_HIDDEN,true);
+      ObjectSetInteger(0,nm,OBJPROP_SELECTABLE,true);   // must be clickable
+      ObjectSetInteger(0,nm,OBJPROP_SELECTED,false);
+      ObjectSetInteger(0,nm,OBJPROP_HIDDEN,false);
      }
    ObjectSetInteger(0,nm,OBJPROP_ZORDER,50);
    ObjectSetInteger(0,nm,OBJPROP_XDISTANCE,x);
@@ -1839,7 +1850,8 @@ void PU_DrawTelemetry(double s)
    int iy = (int)(15 * s);
    for(int i = 0; i < 5; i++)
      {
-      int x = g_tele_x[i];
+      //--- bitmap space: subtract the panel origin from the absolute layout
+      int x = g_tele_x[i] - L_tele[0];
       if(i == 0) I_Clock(x,iy,iw,C'200,206,216');
       if(i == 1) I_Calendar(x,iy,iw,C'200,206,216');
       if(i == 2) I_Bars(x,iy,iw,PU_GOLD_L,4);
@@ -1847,7 +1859,7 @@ void PU_DrawTelemetry(double s)
       if(i == 4) I_Hourglass(x,iy,iw,C'200,206,216');
       if(i < 4)
         {
-         int nx = g_tele_x[i] + g_tele_cellw[i] - (int)(9 * s);
+         int nx = g_tele_x[i] - L_tele[0] + g_tele_cellw[i] - (int)(9 * s);
          PU_VLine(nx,(int)(16 * s),r[3] - (int)(17 * s),C'80,74,62',170);
          PU_VLine(nx + 1,(int)(16 * s),r[3] - (int)(17 * s),C'13,14,17',170);
         }
@@ -2196,6 +2208,18 @@ void PU_DrawTradeRows(double s)
    // rows: gather every open/pending order of the EA magic range
    int shown = 0;
    int ry = hy + (int)(27 * s);
+   //--- row pitch is derived from the space the panel actually has, so a row
+   //--- can never be drawn past the bottom edge of "Open Trades". The fixed
+   //--- 26*s step overflowed as soon as the panel was scaled down relative to
+   //--- the font, which is what clipped the second row.
+   int row_h = (int)(26 * s);
+   int row_avail = (L_trades[1] + L_trades[3] - (int)(8 * s)) - ry;
+   if(row_avail > 0)
+     {
+      int fit_h = row_avail / 2;
+      if(fit_h < row_h) row_h = fit_h;
+     }
+   if(row_h < (int)(14 * s)) row_h = (int)(14 * s);
    for(int i = 0; i < OrdersTotal() && shown < 2; i++)
      {
       if(!OrderSelect(i,SELECT_BY_POS,MODE_TRADES)) continue;
@@ -2207,7 +2231,7 @@ void PU_DrawTradeRows(double s)
       bool market = (typ <= OP_SELL);
       string tside = (typ == OP_BUY || typ == OP_BUYLIMIT || typ == OP_BUYSTOP) ? "BUY" : "SELL";
       double pl = OrderProfit() + OrderSwap() + OrderCommission();
-      int y = ry + shown * (int)(26 * s);
+      int y = ry + shown * row_h;
       string pfx = "tr" + IntegerToString(shown) + "_";
       PU_TxtFit(pfx + "tk","#" + IntegerToString(OrderTicket()),L_trades[0] + (int)(18 * s),y,
                 PU_TXT,fs,(int)(76 * s),false,PU_FONT,ANCHOR_LEFT_UPPER);
@@ -2459,8 +2483,10 @@ void PU_LayoutTelemetry(double s)
    g_tele_cellw[3] = MathMax(mw3,cfs * 7) + (int)(26 * s);
    g_tele_cellw[4] = MathMax(mw4,cfs * 9) + (int)(26 * s);
 
-   int x0     = (int)(12 * s);
-   int avail  = L_tele[2] - x0 - (int)(12 * s);
+   //--- g_tele_x is ABSOLUTE (chart) coordinates. The text phase draws in
+   //--- absolute space; the bitmap phase subtracts the panel origin itself.
+   int x0     = L_tele[0] + (int)(12 * s);
+   int avail  = L_tele[2] - (int)(12 * s) - (int)(12 * s);
    int need   = g_tele_cellw[0] + g_tele_cellw[1] + g_tele_cellw[2] +
                 g_tele_cellw[3] + g_tele_cellw[4];
    if(need > avail && need > 0)
@@ -2786,14 +2812,22 @@ bool PU_VirtualChartBuild(double s)
       vis_bars  = MathMin(avail,180);
       first_vis = vis_bars - 1;
      }
-   int newest = MathMin(first_vis,avail - 1);
-   int oldest = MathMax(0,newest - (vis_bars - 1));
-   int nb = newest - oldest + 1;
+   //--- INDEXING TRAP: MQL4 numbers bars from the RIGHT (index 0 = newest)
+   //--- while CHART_FIRST_VISIBLE_BAR is the LEFTMOST visible slot, i.e. the
+   //--- OLDEST index on screen. Treating it as "newest" shifted the whole
+   //--- window into the past by vis_bars, so the panel drew old history and
+   //--- looked like it was not tracking live data (and the time axis read
+   //--- right-to-left).
+   int k_left  = MathMin(first_vis,avail - 1);          // LARGEST index, drawn at x=0
+   int k_right = MathMax(0,k_left - (vis_bars - 1));    // SMALLEST index, drawn at the right
+   int k_old   = k_left;                                // oldest bar (largest index)
+   int k_new   = k_right;                               // newest bar (index 0..)
+   int nb = k_left - k_right + 1;
    if(nb < 2) return(false);
 
    //--- price window over exactly the visible bars ---------------
-   double hi = High[newest], lo = Low[newest];
-   for(int k = oldest; k <= newest; k++)
+   double hi = High[k_old], lo = Low[k_old];
+   for(int k = k_right; k <= k_left; k++)
      {
       if(High[k] > hi) hi = High[k];
       if(Low[k]  < lo) lo = Low[k];
@@ -2806,7 +2840,7 @@ bool PU_VirtualChartBuild(double s)
    if(rng <= 0.0) rng = 1.0;
    g_pu_vc_hi = hi;
    g_pu_vc_lo = lo;
-   g_pu_vc_first = newest;
+   g_pu_vc_first = k_old;      // largest index on screen (leftmost column)
    g_pu_vc_drawn = nb;
 
    //--- horizontal grid: 5 lines, dotted, one every 1/4 ----------
@@ -2842,7 +2876,9 @@ bool PU_VirtualChartBuild(double s)
       if(bodyw > 9) bodyw = 9;
       for(int bi = 0; bi < nb; bi++)
         {
-         int k = oldest + bi;
+         //--- x=0 is the OLDEST bar, so walk the index DOWNWARD as x grows
+         int k = k_left - bi;
+         if(k < 0) k = 0;
          int x = (int)((double)bi * (double)bw_px / (double)nb);
          double o = Open[k], c = Close[k], hh = High[k], ll = Low[k];
          bool up = (c >= o);
@@ -2875,11 +2911,13 @@ bool PU_VirtualChartBuild(double s)
       if(per < 1) per = 1;
       for(int x3 = 0; x3 < bw_px; x3++)
         {
-         int start = oldest + (int)((double)x3 * bars_per_px);
-         int end   = oldest + (int)((double)(x3 + 1) * bars_per_px) - 1;
-         if(end < start) end = start;
-         if(end > newest) end = newest;
-         if(start > newest) break;
+         //--- bucket the visible index range from the left (oldest) edge
+         int start = k_left - (int)((double)x3 * bars_per_px);
+         int end   = k_left - (int)((double)(x3 + 1) * bars_per_px) + 1;
+         if(end > start) end = start;
+         if(end < k_right) end = k_right;
+         if(start < k_right) break;
+         if(start > k_left) start = k_left;
          double bhi = High[start], blo = Low[start];
          double bop = Open[start];
          for(int q = start; q <= end; q++)
@@ -2922,8 +2960,9 @@ void PU_VirtualChartPublish()
       ObjectCreate(0,nm,OBJ_BITMAP_LABEL,0,0,0);
       ObjectSetInteger(0,nm,OBJPROP_CORNER,CORNER_LEFT_UPPER);
       ObjectSetInteger(0,nm,OBJPROP_BACK,false);
-      ObjectSetInteger(0,nm,OBJPROP_SELECTABLE,false);
-      ObjectSetInteger(0,nm,OBJPROP_HIDDEN,true);
+      ObjectSetInteger(0,nm,OBJPROP_SELECTABLE,true);   // must be clickable
+      ObjectSetInteger(0,nm,OBJPROP_SELECTED,false);
+      ObjectSetInteger(0,nm,OBJPROP_HIDDEN,false);
      }
    ObjectSetString(0,nm,OBJPROP_BMPFILE,0,res);
    ObjectSetString(0,nm,OBJPROP_BMPFILE,1,res);
@@ -3130,8 +3169,9 @@ void PU_EquityCurve(double s)
       ObjectCreate(0,nm,OBJ_BITMAP_LABEL,0,0,0);
       ObjectSetInteger(0,nm,OBJPROP_CORNER,CORNER_LEFT_UPPER);
       ObjectSetInteger(0,nm,OBJPROP_BACK,false);
-      ObjectSetInteger(0,nm,OBJPROP_SELECTABLE,false);
-      ObjectSetInteger(0,nm,OBJPROP_HIDDEN,true);
+      ObjectSetInteger(0,nm,OBJPROP_SELECTABLE,true);   // must be clickable
+      ObjectSetInteger(0,nm,OBJPROP_SELECTED,false);
+      ObjectSetInteger(0,nm,OBJPROP_HIDDEN,false);
      }
    ObjectSetString(0,nm,OBJPROP_BMPFILE,0,res);
    ObjectSetString(0,nm,OBJPROP_BMPFILE,1,res);
@@ -3554,13 +3594,22 @@ bool PU_Action(string key)
    return(false);
   }
 
+//--- Set false to silence the click diagnostics in the Experts log.
+bool g_pu_trace_clicks = true;
+
 bool PU_OnEvent(const int id,const long &lparam,const double &dparam,const string &sparam)
   {
+   if(g_pu_trace_clicks && (id == CHARTEVENT_CLICK || id == CHARTEVENT_OBJECT_CLICK))
+     {
+      PrintFormat("GX9 click: id=%d obj='%s' lparam=%d dparam=%d cache=(%d,%d)",
+                  id,sparam,(int)lparam,(int)dparam,g_pu_mx,g_pu_my);
+     }
    //---- hover feedback (dock + command bar) ---------------------------
    if(id == CHARTEVENT_MOUSE_MOVE)
      {
       int mx = (int)lparam;
       int my = (int)dparam;
+      g_pu_mx = mx; g_pu_my = my;
       int dh = PU_HitDock(mx,my);
       int ch2 = PU_HitTF(mx,my);
       bool down = (GetTickCount() - g_pu_click_ms < 220) ? g_pu_press_idx : -1;
@@ -3584,10 +3633,61 @@ bool PU_OnEvent(const int id,const long &lparam,const double &dparam,const strin
    //--- rectangle hit-test instead.
    if(id == CHARTEVENT_CLICK || id == CHARTEVENT_OBJECT_CLICK)
      {
-      //--- both events carry the mouse position in lparam/dparam (x/y).
-      //--- OBJECT_CLICK additionally carries the object name in sparam, which
-      //--- is irrelevant here: we hit-test the rects, not the objects.
+      //--- OBJECT_CLICK names the object that was clicked in sparam. That is
+      //--- far more reliable than trusting lparam/dparam, and it tells us
+      //--- WHICH panel bitmap was hit. Try it first, fall back to the rects.
+      if(id == CHARTEVENT_OBJECT_CLICK && StringFind(sparam,PU_PFX) == 0)
+        {
+         string ok = StringSubstr(sparam,StringLen(PU_PFX));
+         //--- panel names map to the control they own
+         if(StringFind(ok,"dock") == 0)
+           {
+            int di = (int)StringToInteger(StringSubstr(ok,4));
+            if(di >= 0 && di < PU_DOCK_N)
+              {
+               g_pu_press_idx  = di;
+               g_pu_click_ms   = GetTickCount();
+               g_pu_dock_press = di;
+               PU_DrawDockStates(g_pu_s);
+               return(PU_Action("dock" + IntegerToString(di)));
+              }
+           }
+         if(StringFind(ok,"tfchip") == 0)
+           {
+            int ti = (int)StringToInteger(StringSubstr(ok,6));
+            if(ti >= 0 && ti < PU_TF_N) return(PU_Action("tf" + IntegerToString(ti)));
+           }
+         if(StringFind(ok,"pachip") == 0)
+           {
+            int pi = (int)StringToInteger(StringSubstr(ok,6));
+            if(pi >= 0 && pi < PU_PA_CHIPS) return(PU_Action("paChip" + IntegerToString(pi)));
+           }
+         if(StringFind(ok,"eqbtn") == 0)
+           {
+            int ei = (int)StringToInteger(StringSubstr(ok,5));
+            if(ei >= 0 && ei < PU_EQ_BTNS) return(PU_Action("eqBtn" + IntegerToString(ei)));
+           }
+         if(StringFind(ok,"tool") == 0)
+           {
+            int oi = (int)StringToInteger(StringSubstr(ok,4));
+            if(oi >= 0 && oi < PU_TOOL_N) return(PU_Action("tool" + IntegerToString(oi)));
+           }
+         if(StringFind(ok,"eqexpand") == 0) return(PU_Action("eqExpand"));
+         if(StringFind(ok,"gear") == 0)     return(PU_Action("gear"));
+         if(StringFind(ok,"replay") == 0)   return(PU_Action("replay"));
+        }
+      //--- Where did the click happen? OBJECT_CLICK does not always carry a
+      //--- trustworthy mouse position, so use the cursor cached from the last
+      //--- MOUSE_MOVE (which always precedes a click) and only fall back to
+      //--- the event parameters when that cache is empty.
       int cx = (int)lparam, cy = (int)dparam;
+      if(g_pu_mx >= 0 && g_pu_my >= 0)
+        {
+         //--- a click is always within a few px of the last move
+         if(cx <= 0 && cy <= 0) { cx = g_pu_mx; cy = g_pu_my; }
+         else if(MathAbs(cx - g_pu_mx) > 4 || MathAbs(cy - g_pu_my) > 4)
+           { cx = g_pu_mx; cy = g_pu_my; }
+        }
       int d = PU_HitDock(cx,cy);
       if(d >= 0)
         {
@@ -3829,11 +3929,16 @@ void PU_DrawPageBackdrop()
      {
       ObjectCreate(0,nm,OBJ_BITMAP_LABEL,0,0,0);
       ObjectSetInteger(0,nm,OBJPROP_CORNER,CORNER_LEFT_UPPER);
-      ObjectSetInteger(0,nm,OBJPROP_BACK,false);     // above the plot, below panels
+      ObjectSetInteger(0,nm,OBJPROP_BACK,true);      // behind everything
+      //--- CRITICAL: this label covers the ENTIRE chart. If it is selectable
+      //--- it becomes the top hit-target for every pixel of the window, so no
+      //--- button behind it can ever receive a click. It must stay
+      //--- non-selectable and furthest back.
       ObjectSetInteger(0,nm,OBJPROP_SELECTABLE,false);
-      ObjectSetInteger(0,nm,OBJPROP_HIDDEN,true);
+      ObjectSetInteger(0,nm,OBJPROP_SELECTED,false);
+      ObjectSetInteger(0,nm,OBJPROP_HIDDEN,false);
      }
-   ObjectSetInteger(0,nm,OBJPROP_ZORDER,0);
+   ObjectSetInteger(0,nm,OBJPROP_ZORDER,-100);
    ObjectSetString(0,nm,OBJPROP_BMPFILE,0,res);
    ObjectSetString(0,nm,OBJPROP_BMPFILE,1,res);
    ObjectSetInteger(0,nm,OBJPROP_XDISTANCE,0);
@@ -3913,19 +4018,17 @@ void PU_DrawPriceAxis(double s)
    int ty  = L_plot[1] + L_plot[3];
    if(nb > 1)
      {
-      int newest = g_pu_vc_first;
-      int oldest = newest - (nb - 1);
-      if(oldest < 0) oldest = 0;
-      int    slot[4];
-      int    bx4[4];
-      string tx4[4];
+      //--- g_pu_vc_first is the LARGEST (oldest) index, drawn at the LEFT.
+      //--- Walk it downward as x grows, so the stamps read chronologically.
+      int k_left4  = g_pu_vc_first;
+      int k_right4 = MathMax(0,k_left4 - (nb - 1));
       int drawn = 0;
       for(int t2 = 0; t2 < n_t; t2++)
         {
-         int bk = oldest + (int)((double)(nb - 1) * (double)t2 / (double)(n_t - 1) + 0.5);
+         int bk = k_left4 - (int)((double)(nb - 1) * (double)t2 / (double)(n_t - 1) + 0.5);
          if(bk < 0) bk = 0;
          if(bk > Bars - 1) bk = Bars - 1;
-         int x4 = L_plot[0] + (int)((double)L_plot[2] * (double)(bk - oldest) / (double)(nb - 1) + 0.5);
+         int x4 = L_plot[0] + (int)((double)L_plot[2] * (double)t2 / (double)(n_t - 1) + 0.5);
          ENUM_ANCHOR_POINT an2 = (t2 == 0) ? ANCHOR_LEFT_UPPER
                                           : ((t2 == n_t - 1) ? ANCHOR_RIGHT_UPPER : ANCHOR_UPPER);
          int maxw2 = (int)((double)L_plot[2] / 3.5);

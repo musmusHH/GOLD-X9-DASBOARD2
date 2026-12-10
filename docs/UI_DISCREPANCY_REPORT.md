@@ -454,3 +454,75 @@ resampled to the pixel width (linear interpolation) and passed through a
 radius-4 box blur twice, which cuts mean per-column roughness by ~50% while
 keeping the real equity steps. `tools/gx9_icons.py` was changed in lockstep so
 the reference render matches.
+
+## 21. BUILD r9 — telemetry regression, inverted bar window, dead clicks
+
+### 21.1 Telemetry collapsed onto the brand panel (r8 regression)
+
+`PU_LayoutTelemetry()` was written to emit **absolute** chart x, but I left
+the origin as a literal `12*s` instead of `L_tele[0] + 12*s`, and the bitmap
+phase subtracted nothing. Result: `g_tele_x[0] == 12`, so the static pass drew
+the clock icon at panel-local x=12 and the text pass drew `21:24:56` at
+absolute x=12 — on top of the Gold X9 brand panel 375 px to the left. The
+countdown landed at x=404, half off the telemetry bar.
+
+- layout now emits absolute coords (`L_tele[0] + 12*s` origin)
+- the bitmap phase subtracts `L_tele[0]` for its own draws
+
+### 21.2 The virtual chart drew the past, not live data
+
+MQL4 numbers bars from the **right**: index 0 is the forming bar. But
+`CHART_FIRST_VISIBLE_BAR` is the **leftmost** visible slot, i.e. the *oldest*
+index on screen — the largest index, not the smallest.
+
+The code treated it as "newest":
+
+```
+newest = first_vis            // e.g. 179
+oldest = newest - (vis - 1)   // 0
+```
+
+so the window ran 0..179 only when the chart was scrolled fully right. Scroll
+back even a little and it rendered a 180-bar slice ending `vis_bars` bars in
+the past — history, never the live bar. It also drew the series reversed,
+because the candle loop walked indices upward while x walks rightward.
+
+Fixed with explicit names: `k_left` (largest index, x=0) and `k_right`
+(smallest index, right edge). `nb = k_left - k_right + 1`. The candle loop,
+the envelope bucket loop and the time axis all walk **downward** in index.
+
+### 21.3 Buttons still dead — two causes
+
+**(a) SELECTABLE=false swallows the click.** MT4 delivers
+`CHARTEVENT_OBJECT_CLICK` only for selectable objects, and delivers
+`CHARTEVENT_CLICK` only when the click misses every object. With every bitmap
+`SELECTABLE=false`, a click on a panel produced **no event at all**. Bitmaps
+are now `SELECTABLE=true` with `SELECTED=false` (clickable, not draggable).
+
+**(b) The full-chart backdrop ate every click.** `backdrop` is a bitmap the
+size of the whole window at ZORDER 0. It was the top hit-target for every
+pixel, so even with (a) fixed, clicks would resolve to the backdrop. It is now
+`OBJPROP_BACK=true`, `SELECTABLE=false`, ZORDER −100.
+
+Click resolution now tries, in order: the object name in `sparam`, the cursor
+position cached from the last `CHARTEVENT_MOUSE_MOVE`, then the event's
+lparam/dparam.
+
+### 21.4 Open Trades rows overflowed the panel
+
+Row pitch was a fixed `26*s` while the panel height clamps at
+`hdr + 12 + 27 + 2*26`. Once the font outgrew the box the second row was
+painted below the bottom edge — the clipped/garbled second line. Pitch is now
+derived from the space actually available.
+
+### 21.5 Diagnostics
+
+`g_pu_trace_clicks` (default true) logs every click with the object name, the
+event coordinates and the cached cursor:
+
+```
+GX9 click: id=1 obj='GX9P_tele' lparam=520 dparam=42 cache=(520,42)
+```
+
+This is the fastest way to tell, from the Experts tab, whether the terminal is
+delivering the event at all — set it false once clicks are confirmed.
