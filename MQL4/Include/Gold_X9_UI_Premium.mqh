@@ -87,6 +87,8 @@ int    g_pu_lay_w = -1;       // size the current layout was built for
 int    g_pu_lay_h = -1;
 int    g_pu_lay_s = -1;       // price/date scale signature
 bool   g_pu_built = false;
+string g_pu_res_list[256];
+int    g_pu_res_n = 0;
 int    g_pu_dock_hover = -1;
 int    g_pu_cmdb_hover = -1;
 string g_pu_last_action = "";
@@ -162,6 +164,7 @@ int     L_replay[4], L_zoom[4], L_expand[4], L_gear[4];
 
 //--- close / minimise affordances -------------------------------------
 int L_close_risk[4], L_close_trades[4];
+int L_axis[4];              // in-bezel price ruler (native scale lives here)
 
 //--- dynamic value cache (repaint only when it really changed) ---------
 double d_balance=-1, d_equity=-1, d_free=-1, d_margin=-1, d_dailydd=-1, d_totaldd=-1;
@@ -171,135 +174,22 @@ string g_pu_cd_text = "00:00";
 int    g_pu_eq_w = 0, g_pu_eq_h = 0;
 uint   g_pu_eq_buf[];
 
-//--- forward declarations: explicit prototypes keep every builder
-//--- readable and order-independent (MQL4 allows out-of-order calls
-//--- inside one file, but this is the documented MQL4 style).
-color PU_RGB(int r,int g,int b);
-color PU_Tone2(color tone,double t);
-color PU_Mix(color a,color b,double t);
-uint PU_Argb(uchar a,uchar r,uchar g,uchar b);
-void PU_Alloc(int w,int h);
-void PU_Fill(color c);
-void PU_Px(int x,int y,color c);
-void PU_PxRaw(int x,int y,uint v);
-void PU_Blend(int x,int y,color c,int a);
-void PU_Add(int x,int y,color c,int a);
-void PU_HLine(int x0,int x1,int y,color c,int a);
-void PU_VLine(int x,int y0,int y1,color c,int a);
-void PU_AddHLine(int x0,int x1,int y,color c,int a);
-void PU_VGrad(int x,int y,int w,int h,color top,color bot);
-void PU_RRect(int x,int y,int w,int h,int r,color top,color bot,color warm,bool has_warm);
-void PU_RFrame(int x,int y,int w,int h,int r,color top,color mid,color bot,int alpha);
-void PU_GlowH(int x0,int x1,int y,color c,int radius,int strength,bool up,bool down);
-void PU_Halo(int x,int y,int w,int h,color c,int a0,int depth);
-void PU_BottomRimLight(int x,int y,int w,int h,double bright);
-void PU_Punch(int x,int y,int w,int h);
-void PU_AxisPlate(int x,int y,int w,int h,int fade);
-void PU_PanelSkin(int px_,int py_,int pw,int ph,int rad,int rim,int header,double bright, color tint,color hdrTint);
-void PU_CardSkin(int px_,int py_,int pw,int ph,int rad,color accent,color top,color bot);
-void PU_ButtonSkin(int px_,int py_,int pw,int ph,int rad,color base,color glow,bool hover);
-void PU_ChipSkin(int px_,int py_,int pw,int ph,int rad,bool selected);
-void I_Dot(int cx,int cy,int r,color col);
-void I_GoldBars(int x,int y,int s,color tone);
-void I_Table(int x,int y,int s,color tone);
-void I_Shield(int x,int y,int s,color tone);
-void I_Wallet(int x,int y,int s,color tone);
-void I_Gear(int x,int y,int s,color tone);
-void I_Trophy(int x,int y,int s,color tone);
-void I_CloseX(int x,int y,int s,color col);
-void I_Check(int x,int y,int s,color col);
-void I_Dash(int x,int y,int s);
-void I_Bars(int x,int y,int s,color col,int n);
-void I_Clock(int x,int y,int s,color col);
-void I_Calendar(int x,int y,int s,color col);
-void I_Globe(int x,int y,int s,color col);
-void I_Hourglass(int x,int y,int s,color col);
-void I_Search(int x,int y,int s,color col);
-void I_Expand(int x,int y,int s,color col);
-void I_Grid(int x,int y,int s,color tone);
-void I_Orders(int x,int y,int s,color col);
-void I_Swings(int x,int y,int s,color col);
-void I_HighLow(int x,int y,int s,color col);
-void I_Nav(int x,int y,int s,color col,int kind);
-void I_BigX(int x,int y,int s,color col);
-void I_Cart(int x,int y,int s,color col);
-void I_Trash(int x,int y,int s,color col);
-void I_Scale(int x,int y,int s,color col);
-void I_Trail(int x,int y,int s,color col);
-void I_Pause(int x,int y,int s,color col);
-void I_Play(int x,int y,int s,color col);
-void I_Power(int x,int y,int s,color col);
-void I_EqIcon(int x,int y,int s,color tone);
-void I_KpiBars(int x,int y,int s,color tone);
-void I_KpiEq(int x,int y,int s,color tone);
-void I_WinRing(int x,int y,int s,double pct,color tone);
-void I_Coins(int x,int y,int s,color tone);
-void I_Gauge(int cx,int cy,int radius,int thick,double pct,color col,int segs);
-void PU_SetRect(int &r[],int x,int y,int w,int h);
-void PU_Set4(int &x,int &y,int &w,int &h,int vx,int vy,int vw,int vh);
-int PU_PriceScaleW();
-void PanelGeometry(int W,int H,double &s);
-bool PU_Publish(string name,int x,int y,int w,int h);
-void PU_Panel(string name,int &r[],int rad,int rim,int header,double bright,color tint,color hdrTint);
-void PU_Txt(string key,string text,int x,int y,color clr,int fs,bool bold,string font);
-void PU_TxtA(string key,string text,int x,int y,color clr,int fs,bool bold, string font,ENUM_ANCHOR_POINT anchor);
-void PU_GoldTxt(string key,string text,int x,int y,int fs);
-int PU_FitSize(string text,int fs,int maxw,string font);
-void PU_TxtFit(string key,string text,int x,int y,color clr,int fs,int maxw, bool bold,string font,ENUM_ANCHOR_POINT anchor);
-string PU_PD();
-string PU_Session();
-void PU_DrawBrand(double s);
-void PU_HeadPlate(string name,int &r[],int hdrPx,double s,string iconKey,string title, double bright,int titlePt,color tint,color hdrTint,bool closeBtn);
-void PU_DrawAccount(double s);
-void PU_DrawRisk(double s);
-void PU_DrawTrades(double s);
-void PU_DrawStrat(double s);
-void PU_DrawTelemetry(double s);
-void PU_DrawChart(double s);
-void PU_DrawCmdBar(double s);
-void PU_DrawPAHead(double s);
-void PU_DrawPAKpi(double s);
-void PU_DrawPAPerf(double s);
-void PU_DrawPAEq(double s);
-void PU_TextPass(double s);
-string PUMoney(double v);
-string PUCompact(double v);
-void PU_DrawTradeRows(double s);
-void PU_DrawStrategyRows(double s);
-void PU_DrawKpiValues(double s);
-void PU_DrawPerfTable(double s);
-void PU_DrawTelemetryValues(double s);
-void PU_DrawEquityCharts(double s);
-void I_DotLegend(int cx,int cy,color col);
-int PU_WindowSeconds();
-void PU_EqRange(double &vmin,double &vmax);
-void PU_EqPx(int x,int y,uint v);
-void PU_EqBlend(int x,int y,int r,int g,int b,int a);
-void PU_EquityCurve(double s);
-void PU_DrawChartLevels();
-void PU_LevelLine(string key,double price,bool show,color col,string tag);
-void PU_Clean();
-void PU_Init();
-void PU_BuildStatic();
-void PU_Render();
-void PU_DrawRiskGauges(double s);
-void PU_TickCountdown();
-bool PU_Hit4(int x,int y,int w,int h,int mx,int my);
-int PU_HitDock(int mx,int my);
-int PU_HitTF(int mx,int my);
-void PU_SetHover(string name,bool on);
-bool PU_OnEvent(const int id,const long &lparam,const double &dparam,const string &sparam);
-bool PU_Action(string key);
-bool PU_DockEnabled(int i);
-void PU_DrawDockStates(double s);
-void PU_DrawPageBackdrop();
-void PU_DrawPriceAxis(double s);
+//==================================================================
+// 2b. RESOURCE REGISTRY
+//==================================================================
+// Every ResourceCreate() owner must call ResourceFree(). Nothing reclaims
+// them, so a resize loop would otherwise leak one raster per rebuild.
+void PU_RegRes(string res)
+  {
+   if(g_pu_res_n < 255) g_pu_res_list[g_pu_res_n++] = res;
+  }
 
 //==================================================================
 // 3. COLOUR MATH
 //==================================================================
-int PU_R(color c) { return((int)(c & 0xFF)); }
-int PU_G(color c) { return((int)((c >> 8) & 0xFF)); }
+//--- MQL4 colour literals are stored as 0x00BBGGRR, so R is the LOW byte
+int PU_R(color c) { return((int)((c >>  0) & 0xFF)); }
+int PU_G(color c) { return((int)((c >>  8) & 0xFF)); }
 int PU_B(color c) { return((int)((c >> 16) & 0xFF)); }
 
 color PU_RGB(int r,int g,int b)
@@ -1505,6 +1395,9 @@ void PanelGeometry(int W,int H,double &s)
               L_chart[2] - (int)MathRound(24 * s) - axw,
               L_chart[3] - hdr - (int)MathRound(40 * s) - (int)MathRound(10 * s));
    if(L_plot[3] < 40) L_plot[3] = 40;
+   //--- the native price scale is parked exactly in this strip
+   PU_SetRect(L_axis,L_plot[0] + L_plot[2],L_plot[1],axw,L_plot[3]);
+   g_pu_axis_w = axw;
 
    //--- command bar children: proportions of the bar width so the row can
    //--- never overflow at any window size
@@ -1613,8 +1506,9 @@ bool PU_Publish(string name,int x,int y,int w,int h)
    if(w < 1 || h < 1) return(false);
    string res = PU_RES + name;
    if(!ResourceCreate(res,g_pu_buf,(uint)g_pu_bw,(uint)g_pu_bh,0,0,
-                      (uint)g_pu_bw,COLOR_FORMAT_ARGB_NORMALIZE))
+                      (uint)g_pu_bw,(uint)g_pu_bh,COLOR_FORMAT_ARGB_NORMALIZE))
       return(false);
+   PU_RegRes(res);
    if(ObjectFind(0,name) < 0)
      {
       ObjectCreate(0,name,OBJ_BITMAP_LABEL,0,0,0);
@@ -1878,7 +1772,7 @@ void PU_DrawChart(double s)
    //--- lighter strip so the price labels always read cleanly
    for(int ax = px_ + L_plot[2]; ax < px_ + L_plot[2] + (int)(62 * s); ax++)
      {
-      if(ax >= pw - 2) break;
+      if(ax >= r[2] - 2) break;
       for(int ay = py_ + 1; ay < py_ + L_plot[3] - 1; ay++)
          PU_Blend(ax,ay,C'10,12,16',255);
      }
@@ -1972,7 +1866,11 @@ void PU_DrawPAKpi(double s)
    int n = 4, gap = (int)(7 * s), inset = (int)(8 * s);
    int cw = (r[2] - 2 * inset - gap * (n - 1)) / n;
    int ch = r[3] - 2 * (int)(8 * s);
-   color acc[4] = {C'44,36,18',C'10,46,30',C'26,24,52',C'44,34,18'};
+   color acc[4];                        // assigned: colour literals are not
+   acc[0] = C'44,36,18';                // allowed in initialiser lists
+   acc[1] = C'10,46,30';
+   acc[2] = C'26,24,52';
+   acc[3] = C'44,34,18';
    for(int i = 0; i < 4; i++)
      {
       int x = inset + i * (cw + gap);
@@ -2334,7 +2232,9 @@ void PU_DrawPerfTable(double s)
    int hy = r[1] + (int)(48 * s);
    int fs = (int)MathRound(13.5 * s);
    int PW = r[2];
-   int hx[6] = {18,152,216,288,386,PW - 18};
+   int hx[6];
+   hx[0] = 18; hx[1] = 152; hx[2] = 216; hx[3] = 288; hx[4] = 386;
+   hx[5] = PW - 18;
    string hn[6] = {"Period","Trades","Wins","Losses","Profit","Win %"};
    for(int c = 0; c < 6; c++)
      {
@@ -2626,8 +2526,9 @@ void PU_EquityCurve(double s)
    //--- publish
    string res = "::GX9P_EQ_" + IntegerToString(ChartID());
    if(!ResourceCreate(res,g_pu_eq_buf,(uint)g_pu_eq_w,(uint)g_pu_eq_h,0,0,
-                      (uint)g_pu_eq_w,COLOR_FORMAT_ARGB_NORMALIZE))
+                      (uint)g_pu_eq_w,(uint)g_pu_eq_h,COLOR_FORMAT_ARGB_NORMALIZE))
       return;
+   PU_RegRes(res);
    string nm = PU_PFX + "eqcurve";
    if(ObjectFind(0,nm) < 0)
      {
@@ -2741,6 +2642,9 @@ void PU_LevelLine(string key,double price,bool show,color col,string tag)
 void PU_Clean()
   {
    ObjectsDeleteAll(0,PU_PFX);
+   //--- drop the raster resources too, otherwise every rebuild leaks a bitmap
+   for(int i = 0; i < g_pu_res_n; i++) ResourceFree(g_pu_res_list[i],true);
+   g_pu_res_n = 0;
    g_pu_built = false;
   }
 
@@ -2935,7 +2839,91 @@ void PU_SetHover(string name,bool on)
    ObjectSetInteger(0,name,OBJPROP_STATE,false);
   }
 
-bool PU_Action(string key);
+bool PU_Action(string key)
+  {
+   //---- timeframe chips ------------------------------------------------
+   for(int i = 0; i < PU_TF_N; i++)
+     {
+      if(key == "tf" + IntegerToString(i))
+        {
+         ChartSetSymbolPeriod(0,Symbol(),(ENUM_TIMEFRAMES)PU_TF_PERIOD[i]);
+         return(true);
+        }
+     }
+
+   //---- dock commands ---------------------------------------------------
+   if(key == "dock0") { CloseAllPositionsAndOrders(); SyncClosedTradeEquityCurve(true); PU_Render(); return(true); }
+   if(key == "dock1") { ClosePositionsByType(OP_BUY);  SyncClosedTradeEquityCurve(true); PU_Render(); return(true); }
+   if(key == "dock2") { ClosePositionsByType(OP_SELL); SyncClosedTradeEquityCurve(true); PU_Render(); return(true); }
+   if(key == "dock3") { DeleteAllPendingOrders(); PU_Render(); return(true); }
+   if(key == "dock4") { ApplyBreakevenAll(); PU_Render(); return(true); }
+   if(key == "dock5") { ApplyTrailingAll(); PU_Render(); return(true); }
+   if(key == "dock6") { m_user_paused = true;  PU_BuildStatic(); PU_Render(); return(true); }
+   if(key == "dock7") { m_user_paused = false; PU_BuildStatic(); PU_Render(); return(true); }
+   if(key == "dock8") { ResetHaltAndResumeTrading(); g_trading_stopped = false; PU_BuildStatic(); PU_Render(); return(true); }
+
+   //---- profit analyser chips (analytics window) ------------------------
+   for(int c = 0; c < PU_PA_CHIPS; c++)
+      if(key == "paChip" + IntegerToString(c))
+        {
+         g_pu_pa_chip = c;
+         PU_BuildStatic();
+         PU_Render();
+         return(true);
+        }
+
+   //---- equity period buttons ------------------------------------------
+   for(int e = 0; e < PU_EQ_BTNS; e++)
+      if(key == "eqBtn" + IntegerToString(e))
+        {
+         if(e == 2) m_eq_show_hwm = !m_eq_show_hwm;
+         else       g_pu_eq_btn = e;
+         PU_BuildStatic();
+         PU_Render();
+         return(true);
+        }
+
+   //---- chart tools -----------------------------------------------------
+   if(key == "tool0")
+     { g_pu_show_grid = !g_pu_show_grid; ChartSetInteger(0,CHART_SHOW_GRID,g_pu_show_grid); return(true); }
+   if(key == "tool1") { g_pu_show_orders = !g_pu_show_orders; PU_DrawChartLevels(); return(true); }
+   if(key == "tool2")
+     {
+      m_show_swing_lines = !m_show_swing_lines;
+      if(!m_show_swing_lines) ObjectsDeleteAll(0,SWING_PREFIX);
+      else RenderSwingLines();
+      PU_BuildStatic();
+      PU_Render();
+      return(true);
+     }
+   if(key == "tool3") { ChartSetInteger(0,CHART_SCALEFIX,!ChartGetInteger(0,CHART_SCALEFIX,0)); return(true); }
+
+   //---- chart header controls ------------------------------------------
+   if(key == "expand" || key == "eqExpand")
+     {
+      ChartSetInteger(0,CHART_SHOW_PRICE_SCALE,!ChartGetInteger(0,CHART_SHOW_PRICE_SCALE,0));
+      PU_BuildStatic();
+      PU_Render();
+      return(true);
+     }
+   if(key == "gear")
+     {
+      // open the EA properties dialog
+      if(!IsTesting() && !IsOptimization()) ChartSetInteger(0,CHART_BRING_TO_TOP,true);
+      return(true);
+     }
+   if(key == "zoom" || key == "replay")
+     {
+      PU_BuildStatic();
+      PU_Render();
+      return(true);
+     }
+
+   //---- close affordances ----------------------------------------------
+   if(key == "closeRisk" || key == "closeTrades") return(true);
+
+   return(false);
+  }
 
 bool PU_OnEvent(const int id,const long &lparam,const double &dparam,const string &sparam)
   {
@@ -3023,91 +3011,6 @@ bool PU_OnEvent(const int id,const long &lparam,const double &dparam,const strin
    return(PU_Action(key));
   }
 
-bool PU_Action(string key)
-  {
-   //---- timeframe chips ------------------------------------------------
-   for(int i = 0; i < PU_TF_N; i++)
-     {
-      if(key == "tf" + IntegerToString(i))
-        {
-         ChartSetSymbolPeriod(0,Symbol(),(ENUM_TIMEFRAMES)PU_TF_PERIOD[i]);
-         return(true);
-        }
-     }
-
-   //---- dock commands ---------------------------------------------------
-   if(key == "dock0") { CloseAllPositionsAndOrders(); SyncClosedTradeEquityCurve(true); PU_Render(); return(true); }
-   if(key == "dock1") { ClosePositionsByType(OP_BUY);  SyncClosedTradeEquityCurve(true); PU_Render(); return(true); }
-   if(key == "dock2") { ClosePositionsByType(OP_SELL); SyncClosedTradeEquityCurve(true); PU_Render(); return(true); }
-   if(key == "dock3") { DeleteAllPendingOrders(); PU_Render(); return(true); }
-   if(key == "dock4") { ApplyBreakevenAll(); PU_Render(); return(true); }
-   if(key == "dock5") { ApplyTrailingAll(); PU_Render(); return(true); }
-   if(key == "dock6") { m_user_paused = true;  PU_BuildStatic(); PU_Render(); return(true); }
-   if(key == "dock7") { m_user_paused = false; PU_BuildStatic(); PU_Render(); return(true); }
-   if(key == "dock8") { ResetHaltAndResumeTrading(); g_trading_stopped = false; PU_BuildStatic(); PU_Render(); return(true); }
-
-   //---- profit analyser chips (analytics window) ------------------------
-   for(int c = 0; c < PU_PA_CHIPS; c++)
-      if(key == "paChip" + IntegerToString(c))
-        {
-         g_pu_pa_chip = c;
-         PU_BuildStatic();
-         PU_Render();
-         return(true);
-        }
-
-   //---- equity period buttons ------------------------------------------
-   for(int e = 0; e < PU_EQ_BTNS; e++)
-      if(key == "eqBtn" + IntegerToString(e))
-        {
-         if(e == 2) m_eq_show_hwm = !m_eq_show_hwm;
-         else       g_pu_eq_btn = e;
-         PU_BuildStatic();
-         PU_Render();
-         return(true);
-        }
-
-   //---- chart tools -----------------------------------------------------
-   if(key == "tool0")
-     { g_pu_show_grid = !g_pu_show_grid; ChartSetInteger(0,CHART_SHOW_GRID,g_pu_show_grid); return(true); }
-   if(key == "tool1") { g_pu_show_orders = !g_pu_show_orders; PU_DrawChartLevels(); return(true); }
-   if(key == "tool2")
-     {
-      m_show_swing_lines = !m_show_swing_lines;
-      if(!m_show_swing_lines) ObjectsDeleteAll(0,SWING_PREFIX);
-      else RenderSwingLines();
-      PU_BuildStatic();
-      PU_Render();
-      return(true);
-     }
-   if(key == "tool3") { ChartSetInteger(0,CHART_SCALEFIX,!ChartGetInteger(0,CHART_SCALEFIX,0)); return(true); }
-
-   //---- chart header controls ------------------------------------------
-   if(key == "expand" || key == "eqExpand")
-     {
-      ChartSetInteger(0,CHART_SHOW_PRICE_SCALE,!ChartGetInteger(0,CHART_SHOW_PRICE_SCALE,0));
-      PU_BuildStatic();
-      PU_Render();
-      return(true);
-     }
-   if(key == "gear")
-     {
-      // open the EA properties dialog
-      if(!IsTesting() && !IsOptimization()) ChartSetInteger(0,CHART_BRING_TO_TOP,true);
-      return(true);
-     }
-   if(key == "zoom" || key == "replay")
-     {
-      PU_BuildStatic();
-      PU_Render();
-      return(true);
-     }
-
-   //---- close affordances ----------------------------------------------
-   if(key == "closeRisk" || key == "closeTrades") return(true);
-
-   return(false);
-  }
 
 //==================================================================
 // 17. DOCK BUTTON STATES (idle / hover / pressed / disabled)
@@ -3252,15 +3155,19 @@ void PU_DrawPageBackdrop()
    //--- punch the plot window: everything else is an opaque desk
    if(L_plot[2] > 8 && L_plot[3] > 8)
      {
+      //--- only the plot window is transparent. MT4 paints candles across the
+      //--- whole client area, so this opaque desk is what clips them to the
+      //--- bezel; the ruler strip to its right stays opaque and carries the
+      //--- dashboard's own price labels (the native scale is hidden because
+      //--- it would land on top of the right-hand panels)
       PU_Punch(L_plot[0] + 2,L_plot[1] + 2,L_plot[2] - 4,L_plot[3] - 4);
-      //--- the ruler column is opaque, so candles can never bleed into it
-      PU_AxisPlate(L_plot[0] + L_plot[2],L_plot[1] + 2,
-                   (int)(62 * g_pu_s),L_plot[3] - 4,(int)(18 * g_pu_s));
      }
 
    string res = "::GX9P_BG_" + IntegerToString(ChartID());
-   if(!ResourceCreate(res,g_pu_buf,(uint)W,(uint)H,0,0,(uint)W,COLOR_FORMAT_ARGB_NORMALIZE))
+   if(!ResourceCreate(res,g_pu_buf,(uint)W,(uint)H,0,0,(uint)W,(uint)H,
+                      COLOR_FORMAT_ARGB_NORMALIZE))
       return;
+   PU_RegRes(res);
    string nm = PU_PFX + "backdrop";
    if(ObjectFind(0,nm) < 0)
      {
@@ -3320,7 +3227,7 @@ void PU_DrawPriceAxis(double s)
       if(y < y_top + 6 || y > y_bot - 8) continue;
       int rel = y - y_top;
       PU_TxtA("axP" + IntegerToString(k),DoubleToString(p,Digits),
-              x_plot_r + (int)MathRound(56 * s),rel - (int)MathRound(7 * s),
+              L_axis[0] + L_axis[2] - (int)MathRound(8 * s),rel - (int)MathRound(7 * s),
               PU_TXT_MUT,fs,false,PU_MONO,ANCHOR_RIGHT_UPPER);
       k++;
      }
@@ -3331,7 +3238,9 @@ void PU_DrawPriceAxis(double s)
    int n_t = 4;
    for(int t = 0; t < n_t; t++)
      {
-      int idx = (int)((double)t / (double)(n_t - 1) * 120.0);
+      int span = MathMin(120,Bars - 1);
+      if(span < 1) span = 1;
+      int idx = (int)((double)t / (double)(n_t - 1) * (double)span);
       datetime tt = Time[idx];
       int x2 = 0, y2 = 0;
       if(!ChartTimePriceToXY(0,0,tt,Close[idx],x2,y2)) continue;

@@ -91,6 +91,31 @@ def main() -> int:
     print("unresolved calls (should be none):", unknown)
     fails += bool(unknown)
 
+    # --- ResourceCreate signature: 9 args, the format must be the last one
+    for m in re.finditer(r"ResourceCreate\(([^;]*?)\)\s*\)", t, re.S):
+        args = [a for a in m.group(1).split(",") if a.strip()]
+        if len(args) != 9:
+            print("ResourceCreate with %d args (needs 9):" % len(args),
+                  " ".join(m.group(1).split())[:70])
+            fails += 1
+        elif "COLOR_FORMAT" not in args[-1]:
+            print("ResourceCreate: pixel format is not the last argument")
+            fails += 1
+
+    # --- colour literals are not constant expressions for initialisers
+    for i, line in enumerate(t.splitlines(), 1):
+        if re.search(r"\b(color|uint)\s+\w+\s*\[[^\]]*\]\s*=\s*\{[^}]*C'", line):
+            print("colour literal in initialiser list, line", i)
+            fails += 1
+
+    # --- lone prototypes: with #property strict MetaEditor can read a bare
+    # --- declaration as an #import declaration and flags the lines around it
+    for label, text in (("include", inc),):
+        for i, line in enumerate(text.splitlines(), 1):
+            if re.match(r"^(void|int|double|bool|string|color|uint|long|datetime)\s+\w+\s*\([^)]*\)\s*;\s*$", line):
+                print(f"lone prototype [{label}] line {i}: {line.strip()[:70]}")
+                fails += 1
+
     print("\nRESULT:", "PASS" if fails == 0 else f"{fails} problem(s)")
     return 0 if fails == 0 else 1
 

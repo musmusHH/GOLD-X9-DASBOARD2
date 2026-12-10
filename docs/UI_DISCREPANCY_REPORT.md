@@ -190,3 +190,35 @@ assets/fonts/*.ttf|woff2               Inter + JetBrains Mono for the renderer
 preview/gold_x9_premium.png            before/after proof (1672×941)
 preview/gold_x9_premium_1280.png       reflow proof (1280×720)
 ```
+
+### §14 — Compile-hardening round 2 (post-MetaEditor feedback)
+
+The first MetaEditor build surfaced ~115 real errors that this repository's
+static linter had passed. Each class is fixed and the linter now checks for it:
+
+| Error class | Count | Fix | Linter rule added |
+|---|---|---|---|
+| `no #import declaration` at the forward-prototype block | ~110 | prototype block deleted; the include relies on later definitions | lone-prototype rule |
+| `'pw' - undeclared identifier` | 1 | ruler loop uses the real rect, `r[2]` | — |
+| `'-' - constant expression required` | 1 | `int hx[6]={18,...,PW-18}` split into declaration + assignments | colour-literal-in-initialiser rule |
+| `'PU_CHART' undeclared` (EA) | 3 | literal `C'5,7,10'`, because the include compiles after the core | EA-symbol-order audit |
+| `'CHART_SHIFT_SIZE' improper enumerator` | 2 | MT5-only property; replaced by `CHART_SHIFT` + `CHART_AUTOSCROLL` | — |
+
+Found by review *before* the next compile round, and fixed:
+
+* `ResourceCreate()` was called with 8 arguments instead of 9 — the pixel
+  format landed in the `data_height` slot. All three call sites fixed.
+* `color acc[4] = {C'44,36,18', ...}` — colour literals are not constant
+  expressions in MQL4 initialiser lists. Split into separate assignments.
+* `bool PU_Action(string key);` — one surviving lone prototype inside the
+  include, the same class as the block above. The definition was moved above
+  its caller instead.
+* `PU_DrawPriceAxis()` indexed `Time[120]` without a `Bars` guard — an
+  out-of-range runtime error on short histories. Now clamped.
+* No `ResourceFree()` anywhere: every resize leaked a raster. A resource
+  registry plus `PU_Clean()` teardown now releases them.
+* `PU_R()/_G/_B()` were correct but undocumented; the channel order is now
+  asserted against the design canvas (MQL4 stores colour as `0x00BBGGRR`).
+
+Trading logic remains untouched: no signal, risk, sizing, SL/TP, trailing,
+break-even or strategy-identifier line was modified in this round.

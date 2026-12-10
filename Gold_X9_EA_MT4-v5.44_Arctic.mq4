@@ -351,13 +351,12 @@ string            m_gv_prefix            = "";
 #define CLR_BUY_BTN_FG    C'127,178,217'
 #define CLR_SELL_BTN_FG   C'255,59,92'
 
-//--- PREMIUM UI forward declarations (bodies live under the include at EOF)
+//--- PREMIUM UI entry points, implemented at the end of this file
 bool Arctic_HandleEvent(const int id,const long &lparam,const double &dparam,const string &sparam);
 void Arctic_Init();
 void Arctic_RenderAll();
 void Arctic_RenderCountdown();
 void Arctic_CleanAllObjects();
-void ApplyPremiumChartFraming();
 
 //+------------------------------------------------------------------+
 //| Analysis filters: CSV parsing                                    |
@@ -626,6 +625,30 @@ double OnTester()
   }
 
 //+------------------------------------------------------------------+
+//| Hide the native scales so the dashboard can paint its own ruler   |
+//+------------------------------------------------------------------+
+void ApplyPremiumChartFraming()
+  {
+   if(IsOptimization()) return;
+
+   color plot_bg = C'5,7,10';            // PU_CHART; duplicated because the UI
+                                         // include is compiled after this code
+   ChartSetInteger(0, CHART_SHOW_PRICE_SCALE, false);
+   ChartSetInteger(0, CHART_COLOR_BACKGROUND, plot_bg);
+   ChartSetInteger(0, CHART_COLOR_VOLUME, plot_bg);
+   ChartSetInteger(0, CHART_COLOR_GRID, plot_bg);
+   ChartSetInteger(0, CHART_SHOW_PERIOD_SEP, false);
+   //--- MT4 has no shift-size property (that is MT5); the empty right margin
+   //--- comes from the dashboard's own plot window
+   ChartSetInteger(0, CHART_SHIFT, true);
+   ChartSetInteger(0, CHART_AUTOSCROLL, true);
+
+   //--- the dashboard draws its own ruler, so the native one stays off
+   ChartSetInteger(0, CHART_SHOW_PRICE_SCALE, false);
+   ChartRedraw(0);
+  }
+
+//+------------------------------------------------------------------+
 //| Apply TradingView Slate Pro MT4 Chart Theme                      |
 //+------------------------------------------------------------------+
 void ApplySlateChartTheme()
@@ -658,40 +681,6 @@ void ApplySlateChartTheme()
    //--- The dashboard paints its own ruler inside the chart bezel, so the
    //--- native scales are hidden and the plot is shifted into the frame.
    ApplyPremiumChartFraming();
-  }
-
-//+------------------------------------------------------------------+
-//| Hide the native scales and place the plot inside the gold bezel  |
-//+------------------------------------------------------------------+
-void ApplyPremiumChartFraming()
-  {
-   if(IsOptimization()) return;
-   ChartSetInteger(0, CHART_SHOW_PRICE_SCALE, false);
-   ChartSetInteger(0, CHART_COLOR_BACKGROUND, PU_CHART);
-   ChartSetInteger(0, CHART_COLOR_VOLUME, PU_CHART);
-   ChartSetInteger(0, CHART_COLOR_GRID, PU_CHART);
-   ChartSetInteger(0, CHART_SHOW_PERIOD_SEP, false);
-
-   int cw = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
-   int ch = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
-   double sc;
-   PanelGeometry(cw, ch, sc);
-   if(cw > 320 && ch > 240)
-     {
-      //--- keep exactly one plot-window of empty space on the right so the
-      //--- newest candle stops at the bezel instead of running under the PA
-      if(L_plot[2] > 0)
-        {
-         double shift = L_plot[2] * 100.0 / (double)cw;
-         if(shift < 0.5) shift = 0.5;
-         if(shift > 50.0) shift = 50.0;
-         ChartSetInteger(0, CHART_SHIFT_SIZE, shift);
-        }
-     }
-
-   //--- the dashboard draws its own ruler, so the native one stays off
-   ChartSetInteger(0, CHART_SHOW_PRICE_SCALE, false);
-   ChartRedraw(0);
   }
 
 //+------------------------------------------------------------------+
@@ -3892,6 +3881,8 @@ void GenerateBacktestHtmlReport(bool final_report)
             " pending=", m_rep_pending, " net=", DoubleToString(total_net, 2));
   }
 
+#include <Gold_X9_UI_Premium.mqh>
+
 //+------------------------------------------------------------------+
 //|  GOLD X9 - PREMIUM UI ADAPTER (v5.44 ARCTIC -> PREMIUM)           |
 //|                                                                   |
@@ -3909,7 +3900,7 @@ void GenerateBacktestHtmlReport(bool final_report)
 //|  execution, lot sizing, SL/TP, trailing, break-even, strategy      |
 //|  identifiers and identifiers of magic numbers are untouched.       |
 //+------------------------------------------------------------------+
-#include <Gold_X9_UI_Premium.mqh>
+
 
 //--- g_trading_stopped lives in the UI include (it is a UI/state flag).
 //--- The trading core only *reads* it, so ownership moves with the UI.
