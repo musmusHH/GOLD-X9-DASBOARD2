@@ -126,6 +126,29 @@ def main() -> int:
                 print(f"lone prototype [{label}] line {i}: {line.strip()[:70]}")
                 fails += 1
 
+    # --- local array declared but never assigned. This is the check that
+    # --- would have caught the 'rvc' fault before MetaEditor did: the array
+    # --- was read in a loop but never written, so the panel threw an
+    # --- array-out-of-range at runtime and blanked the whole dashboard.
+    for label, text in (("EA", t), ("include", inc)):
+        # only LOCAL declarations: at least 3 leading spaces puts them inside a
+        # function body (the file's globals sit at column 0)
+        decl = re.compile(r"^ {3,}(?:string|color|int|double|bool|uint|long)\s+"
+                          r"(\w+)\[\d+\](?:\s*,\s*(\w+)\[\d+\])?;", re.M)
+        for m in decl.finditer(text):
+            for name in (m.group(1), m.group(2)):
+                if not name:
+                    continue
+                tail = text[m.end():m.end() + 6000]
+                if (re.search(r"\b" + name + r"\[0\]\s*=", tail)
+                        or re.search(r"ArrayInitialize\(\s*" + name, tail)
+                        or re.search(r"ArrayCopy\(\s*" + name, tail)
+                        or re.search(r"ArrayResize\(\s*" + name, tail)):
+                    continue
+                line = text[:m.start()].count("\n") + 1
+                print(f"local array never assigned [{label}] line {line}: {name}")
+                fails += 1
+
     print("\nRESULT:", "PASS" if fails == 0 else f"{fails} problem(s)")
     return 0 if fails == 0 else 1
 

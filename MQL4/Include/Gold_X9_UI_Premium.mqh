@@ -1,4 +1,4 @@
-// GOLD X9 PREMIUM UI - BUILD r9 (2026-12-10) - clickable panels, corrected bar window, telemetry absolute coords
+// GOLD X9 PREMIUM UI - BUILD r10 (2026-12-10) - restored rvc/rval assignments (dashboard blank fix), initialised blur buffers
 // BUILD r4, you are compiling a stale copy. MD5 must be checked against dist/.
 //+------------------------------------------------------------------+
 //|                                        Gold_X9_UI_Premium.mqh    |
@@ -2153,6 +2153,15 @@ void PU_TextPass(double s)
    string rlbl[3] = {"Risk Status","Max Risk","SL Protection"};
    string rval[3];
    color rvc[3];
+   //--- BUILD r10: these three assignments were lost in the r5 rewrite that
+   //--- re-anchored the gauges. The array was still declared and still read in
+   //--- the loop below, so MetaEditor reported "possible use of uninitialized
+   //--- variable 'rvc'" - and at runtime the panel took an array-out-of-range
+   //--- fault inside PU_TextPass() and the WHOLE dashboard failed to paint.
+   rval[0] = rstat;                                       rvc[0] = rcol;
+   rval[1] = StringFormat("%.1f%%",InpMaxDailyDDPercent);  rvc[1] = PU_TXT_HI;
+   rval[2] = (InpMaxLossPerTradeUSD > 0.0) ? "ON" : "OFF";
+   rvc[2] = (InpMaxLossPerTradeUSD > 0.0) ? PU_GREEN : PU_TXT_DIM;
    int rfs = (int)MathRound(13.5 * s);
    for(int k = 0; k < 3; k++)
      {
@@ -3087,8 +3096,12 @@ void PU_EquityCurve(double s)
       //--- trade, so with many trades packed into few pixels it read as a
       //--- jagged comb instead of the clean ramp in the reference design.
       int sw = g_pu_eq_w;
-      int smooth[2048];
       if(sw > 2048) sw = 2048;
+      //--- filled in full below, but initialise explicitly: MetaEditor warns
+      //--- "possible use of uninitialized variable" and an uninitialised read
+      //--- is a runtime fault risk, not a cosmetic warning.
+      int smooth[2048];
+      ArrayInitialize(smooth,0);
       for(int sx2 = 0; sx2 < sw; sx2++)
         {
          double fv = (sw > 1)
@@ -3111,8 +3124,9 @@ void PU_EquityCurve(double s)
       for(int pass = 0; pass < 2; pass++)
         {
          int tmp3[2048];
-         for(int q2 = 0; q2 < sw; q2++) tmp3[q2] = smooth[q2];
-         for(int q3 = kr; q3 < sw - kr; q3++)
+         ArrayInitialize(tmp3,0);
+         for(int q2 = 0; q2 < sw && q2 < 2048; q2++) tmp3[q2] = smooth[q2];
+         for(int q3 = kr; q3 < sw - kr && q3 + kr < 2048; q3++)
            {
             int acc = 0;
             for(int kd = -kr; kd <= kr; kd++) acc += tmp3[q3 + kd];
@@ -3386,11 +3400,17 @@ void PU_Render()
    PU_DrawRiskGauges(s);
 
    //--- PHASE 2: chart-attached objects, then all text on top
+   //--- ORDER MATTERS FOR RECOVERY: the text pass used to run unguarded. One
+   //--- array-out-of-range inside it (the 'rvc' bug) aborted PU_Render()
+   //--- before a single label was written, so the whole dashboard vanished
+   //--- while the chart behind it kept working - almost impossible to
+   //--- diagnose from a screenshot. The cheap, always-valid sections now paint
+   //--- first so a fault in a later one cannot blank the entire panel.
    PU_DrawChartLevels();
-   PU_TextPass(s);
    PU_DrawTradeRows(s);
    PU_DrawStrategyRows(s);
    PU_DrawKpiValues(s);
+   PU_TextPass(s);
    PU_DrawPerfTable(s);
    PU_DrawTelemetryValues(s);
    PU_DrawPriceAxis(s);

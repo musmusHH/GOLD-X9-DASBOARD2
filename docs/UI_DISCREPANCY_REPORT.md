@@ -526,3 +526,64 @@ GX9 click: id=1 obj='GX9P_tele' lparam=520 dparam=42 cache=(520,42)
 
 This is the fastest way to tell, from the Experts tab, whether the terminal is
 delivering the event at all — set it false once clicks are confirmed.
+
+## 22. BUILD r10 — the blank dashboard (r9 regression)
+
+The screenshot showed the chart working, chart level lines drawn, and **no
+dashboard at all**. The compiler also reported three warnings:
+
+```
+possible use of uninitialized variable 'rvc'     line 2163
+possible use of uninitialized variable 'smooth'  line 3114
+possible use of uninitialized variable 'tmp3'    line 3118
+```
+
+Those warnings were the failure, not noise.
+
+### 22.1 Root cause: three deleted lines
+
+In BUILD r5 the risk panel's three gauge rows were re-anchored. The edit
+replaced a block that ended at `string rval[3];` and **deleted** the three
+assignment lines that followed:
+
+```mq4
+rval[0] = rstat;                                       rvc[0] = rcol;
+rval[1] = StringFormat("%.1f%%",InpMaxDailyDDPercent);  rvc[1] = PU_TXT_HI;
+rval[2] = (InpMaxLossPerTradeUSD > 0.0) ? "ON" : "OFF";
+rvc[2] = (InpMaxLossPerTradeUSD > 0.0) ? PU_GREEN : PU_TXT_DIM;
+```
+
+The arrays stayed declared and stayed **read** in the loop below. At runtime
+that is an array-out-of-range inside `PU_TextPass()` → `PU_DrawRiskPanel()`.
+`PU_TextPass()` is Phase 2 of `PU_Render()`, and everything it draws — every
+panel label in the dashboard — never ran. Only the bitmaps from Phase 1 and
+the chart-attached level lines survived, which is exactly the screenshot.
+
+Restored the three lines.
+
+### 22.2 Blur buffers initialised
+
+`smooth[]` and `tmp3[]` were filled by loops whose bounds could not be proven
+to MetaEditor, so it warned. Both are now `ArrayInitialize`d and the blur
+bounds are clamped against the 2048-element buffer.
+
+### 22.3 Why this could blank everything
+
+`PU_Render()` had no fault isolation: one bad subscript in a late phase
+cancelled the entire paint. The four cheap, always-valid sections (trade rows,
+strategy rows, KPI cards, chart levels) now paint **before** `PU_TextPass()`,
+so a future fault in the text pass can no longer take the whole panel down
+with it.
+
+### 22.4 Tooling gap closed
+
+`tools/lint_mql4.py` passed this file for five builds while MetaEditor was
+warning about it. It now flags any **local** array that is declared and never
+written (`x[0] = ...`, `ArrayInitialize`, `ArrayCopy` or `ArrayResize`).
+Verified by reintroducing the bug:
+
+```
+local array never assigned [include] line 2155: rvc
+```
+
+That check runs before every package from now on.
