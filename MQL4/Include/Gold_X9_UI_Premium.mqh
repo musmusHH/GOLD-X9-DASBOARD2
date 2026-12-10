@@ -1,4 +1,4 @@
-// GOLD X9 PREMIUM UI - BUILD r4 (2026-12-10). If this line does not say
+// GOLD X9 PREMIUM UI - BUILD r5 (2026-12-10) - fill window height, dock fit, zero-state, eq axis
 // BUILD r4, you are compiling a stale copy. MD5 must be checked against dist/.
 //+------------------------------------------------------------------+
 //|                                        Gold_X9_UI_Premium.mqh    |
@@ -897,13 +897,27 @@ void I_Search(int x,int y,int s,color col)
 
 void I_Expand(int x,int y,int s,color col)
   {
-   int n = s / 3; if(n < 3) n = 3;
-   for(int i = 0; i < n; i++)
+   //--- four corner brackets with a clear gap: reads as "full screen" even
+   //--- at a 12 px box, where the old overlapping-lines version looked like
+   //--- a single chevron.
+   int g = s / 3; if(g < 3) g = 3;          // arm length
+   int pad = (s - g) / 2;                   // gap in the middle
+   if(pad < 2) pad = 2;
+   int x2 = x + s - 1, y2 = y + s - 1;
+   for(int t = 0; t < 2; t++)               // 2 px thick arms
      {
-      PU_HLine(x,x + n - i,y + i,col,255);
-      PU_HLine(x + s - 1,x + s - 1 - (n - i),y + i,col,255);
-      PU_HLine(x,x + n - i,y + s - 1 - i,col,255);
-      PU_HLine(x + s - 1,x + s - 1 - (n - i),y + s - 1 - i,col,255);
+      //--- top-left
+      PU_HLine(x,x + g - 1,y + t,col,255);
+      PU_VLine(x + t,y,y + g - 1,col,255);
+      //--- top-right
+      PU_HLine(x2 - g + 1,x2,y + t,col,255);
+      PU_VLine(x2 - t,y,y + g - 1,col,255);
+      //--- bottom-left
+      PU_HLine(x,x + g - 1,y2 - t,col,255);
+      PU_VLine(x + t,y2 - g + 1,y2,col,255);
+      //--- bottom-right
+      PU_HLine(x2 - g + 1,x2,y2 - t,col,255);
+      PU_VLine(x2 - t,y2 - g + 1,y2,col,255);
      }
   }
 
@@ -1333,13 +1347,10 @@ void PU_Set4(int &x,int &y,int &w,int &h,int vx,int vy,int vw,int vh)
 
 int PU_PriceScaleW()
   {
-   double ref = (Bid > 0.0 ? Bid : Close[0]);
-   if(ref <= 0.0) ref = 2000.0;
-   int dg = Digits; if(dg < 2) dg = 2;
-   int w = (int)(StringLen(DoubleToString(ref,dg)) * 7.2) + 14;
-   if(w < 58) w = 58;
-   if(w > 110) w = 110;
-   return(w);
+   //--- the native price scale is hidden (see ApplyPremiumChartFraming), so
+   //--- reserving its width only left dead space and shrank every panel.
+   //--- The dashboard paints its own ruler inside the chart bezel.
+   return(0);
   }
 
 int PU_DateScaleH() { return(IsTesting() ? 6 : 30); }
@@ -1361,13 +1372,26 @@ void PanelGeometry(int W,int H,double &s)
    int brand_y = (int)MathRound(11 * s);
    int right_edge = (int)MathRound(PU_REF_R * s);
 
+   //--- The design is 1657x896 at s=1. On a window whose aspect ratio is
+   //--- squarer than the design, the WIDTH binds and the scaled content is
+   //--- shorter than the chart, leaving dead space under the dashboard.
+   //--- The bottom row (command bar + dock) is therefore anchored to the
+   //--- chart bottom, and the three tall columns (strategies, chart, equity)
+   //--- stretch to meet it - exactly the "one bottom line" behaviour.
+   int bottom_y = H - ds - (int)MathRound(11 * s);      // shared bottom line
+   int dock_hh  = (int)MathRound(113 * s);
+   int dock_y   = bottom_y - dock_hh;
+   int cmd_hh   = (int)MathRound(65 * s);
+   int cmd_y    = dock_y - (int)MathRound(5 * s) - cmd_hh;
+   int tall_bottom = dock_y + dock_hh;
+
    //--- left column, reference vertical rhythm
    PU_SetRect(L_brand,(int)MathRound(12 * s),brand_y,left_w,(int)MathRound(74 * s));
    PU_SetRect(L_account,(int)MathRound(12 * s),(int)MathRound(94 * s),left_w,(int)MathRound(150 * s));
    PU_SetRect(L_risk,(int)MathRound(12 * s),(int)MathRound(252 * s),left_w,(int)MathRound(150 * s));
    PU_SetRect(L_trades,(int)MathRound(12 * s),(int)MathRound(410 * s),left_w,(int)MathRound(110 * s));
    PU_SetRect(L_strat,(int)MathRound(12 * s),(int)MathRound(527 * s),left_w,
-              (int)MathRound(885 * s) - (int)MathRound(527 * s));
+              tall_bottom - (int)MathRound(527 * s));
 
    //--- right column, right aligned to the price scale
    int pakpi_w = (int)MathRound(460 * s);
@@ -1375,7 +1399,7 @@ void PanelGeometry(int W,int H,double &s)
    PU_SetRect(L_pakpi,right_edge - pakpi_w,(int)MathRound(72 * s),pakpi_w,(int)MathRound(126 * s));
    PU_SetRect(L_paperf,right_edge - pakpi_w,(int)MathRound(208 * s),pakpi_w,(int)MathRound(270 * s));
    PU_SetRect(L_paeq,right_edge - pakpi_w,(int)MathRound(485 * s),pakpi_w,
-              (int)MathRound(885 * s) - (int)MathRound(485 * s));
+              tall_bottom - (int)MathRound(485 * s));
 
    //--- center column fills the remaining width
    int cx = (int)MathRound(12 * s) + left_w + (int)MathRound(9 * s);
@@ -1383,13 +1407,11 @@ void PanelGeometry(int W,int H,double &s)
    if(cw < (int)(400 * s)) cw = (int)(400 * s);
    PU_SetRect(L_tele,cx,(int)MathRound(11 * s),cw,(int)MathRound(74 * s));
    PU_SetRect(L_chart,cx,(int)MathRound(90 * s),cw,0);
-   PU_SetRect(L_cmd,cx,(int)MathRound(708 * s),cw,(int)MathRound(65 * s));
-   PU_SetRect(L_dock,cx,(int)MathRound(784 * s),cw,(int)MathRound(113 * s));
+   PU_SetRect(L_cmd,cx,cmd_y,cw,cmd_hh);
+   PU_SetRect(L_dock,cx,dock_y,cw,dock_hh);
 
    L_chart[3] = (L_cmd[1] - (int)MathRound(5 * s)) - L_chart[1];
    if(L_chart[3] < (int)(200 * s)) L_chart[3] = (int)(200 * s);
-   //--- the plot stops short of the ruler, exactly like the approved design
-   g_pu_axis_w = (int)MathRound(66 * s);
 
    int hdr = (int)MathRound(40 * s);
    int axw = (int)MathRound(62 * s);       // room for the in-bezel ruler
@@ -1453,7 +1475,9 @@ void PanelGeometry(int W,int H,double &s)
    int dx = L_dock[0] + (int)MathRound(9 * s);
    int dh = L_dock[3] - (int)MathRound(18 * s);
    int dy = L_dock[1] + (int)MathRound(9 * s);
-   int dbw = (L_dock[2] - (int)MathRound(18 * s) - gap * (PU_DOCK_N - 1)) / PU_DOCK_N;
+   int inner = L_dock[2] - (int)MathRound(18 * s) - gap * (PU_DOCK_N - 1);
+   int dbw = inner / PU_DOCK_N;              // integer division: floor, never over
+   if(dbw < (int)(34 * s)) dbw = (int)(34 * s);
    for(int d = 0; d < PU_DOCK_N; d++)
      {
       PU_Set4(L_dock_btn[d][0],L_dock_btn[d][1],L_dock_btn[d][2],L_dock_btn[d][3],
@@ -1489,7 +1513,7 @@ void PanelGeometry(int W,int H,double &s)
       PU_Set4(L_eq_btn[e][0],L_eq_btn[e][1],L_eq_btn[e][2],L_eq_btn[e][3],ex,eb_y,eb_w,eb_h);
       ex += eb_w + (int)MathRound(9 * s);
      }
-   PU_SetRect(L_eq_expand,L_paeq[0] + L_paeq[2] - (int)MathRound(14 * s) - eb_h,
+   PU_SetRect(L_eq_expand,L_paeq[0] + L_paeq[2] - (int)MathRound(11 * s) - eb_h,
               eb_y,eb_h,eb_h);
 
    //--- close affordances
@@ -1569,6 +1593,13 @@ void PU_TxtA(string key,string text,int x,int y,color clr,int fs,bool bold,
    ObjectSetInteger(0,nm,OBJPROP_ANCHOR,anchor);
   }
 
+void PU_GoldTxtFit(string key,string text,int x,int y,int fs,int maxw)
+  {
+   int got = PU_FitSize(text,fs,maxw,PU_FONT_B);
+   PU_Txt(key + "_sh",text,x + 1,y + 1,PU_GOLD_SH,got,true,PU_FONT_B);
+   PU_Txt(key,text,x,y,PU_GOLD_TXT,got,true,PU_FONT_B);
+  }
+
 void PU_GoldTxt(string key,string text,int x,int y,int fs)
   {
    // metallic caption: warm shadow pass + bright gold face
@@ -1614,10 +1645,51 @@ int PU_FitSize(string text,int fs,int maxw,string font)
   }
 
 
+int PU_FitSizeFloor(string text,int fs,int maxw,string font,int floor_fs)
+  {
+   int guard = 0;
+   while(PU_TextW(text,fs,font) > maxw && fs > floor_fs && guard < 40)
+     {
+      fs--;
+      guard++;
+     }
+   return(fs);
+  }
+
 void PU_TxtFit(string key,string text,int x,int y,color clr,int fs,int maxw,
                bool bold,string font,ENUM_ANCHOR_POINT anchor)
   {
    PU_TxtA(key,text,x,y,clr,PU_FitSize(text,fs,maxw,font),bold,font,anchor);
+  }
+
+//--- fit without going below a legible floor; reports true if it still spills
+bool PU_TxtFitFloor(string key,string text,int x,int y,color clr,int fs,int maxw,
+                    int floor_fs,bool bold,string font,ENUM_ANCHOR_POINT anchor)
+  {
+   int got = PU_FitSizeFloor(text,fs,maxw,font,floor_fs);
+   PU_TxtA(key,text,x,y,clr,got,bold,font,anchor);
+   return(PU_TextW(text,got,font) <= maxw);
+  }
+
+//--- split a caption into two balanced words-in-lines (2 lines max)
+void PU_SplitCaption(string text,string &l1,string &l2)
+  {
+   l1 = text;
+   l2 = "";
+   int sp = -1;
+   //--- prefer the space nearest the middle so both halves look even
+   int best = -1;
+   for(int i = 1; i < StringLen(text); i++)
+     {
+      if(StringSubstr(text,i,1) != " ") continue;
+      int diff = MathAbs(i - StringLen(text) / 2);
+      if(best < 0 || diff < best) { best = diff; sp = i; }
+     }
+   if(sp > 0)
+     {
+      l1 = StringSubstr(text,0,sp);
+      l2 = StringSubstr(text,sp + 1);
+     }
   }
 
 //==================================================================
@@ -1877,8 +1949,12 @@ void PU_DrawPAHead(double s)
                   L_pa_chip[i][3],(int)(6 * s),i == g_pu_pa_chip);
    PU_Publish(PU_PFX + "pahead",r[0],r[1],r[2],r[3]);
 
-   PU_GoldTxt("paTitle","Profit Analyzer",r[0] + (int)(47 * s),r[1] + r[3] / 2 - (int)(13 * s),
-              (int)MathRound(18 * s));
+   //--- the title must stop before the period chips on the right
+   int pa_chips_l = L_pa_chip[0][0] - (int)(10 * s);
+   int pa_title_w = pa_chips_l - (r[0] + (int)(47 * s));
+   if(pa_title_w < (int)(60 * s)) pa_title_w = (int)(60 * s);
+   PU_GoldTxtFit("paTitle","Profit Analyzer",r[0] + (int)(47 * s),
+                 r[1] + r[3] / 2 - (int)(13 * s),(int)MathRound(18 * s),pa_title_w);
    for(int c = 0; c < PU_PA_CHIPS; c++)
       PU_TxtA("paChip" + IntegerToString(c),PU_PA_CHIP[c],
               L_pa_chip[c][0] + L_pa_chip[c][2] / 2,L_pa_chip[c][1] + (int)(7 * s),
@@ -2021,14 +2097,24 @@ void PU_TextPass(double s)
      }
 
    //--- risk telemetry ----------------------------------------------
+   //--- the gauges are drawn from I_Gauge(gx, gy, rad, ...) where gy is the
+   //--- CENTRE of the arc, so the value must sit on gy, not above the panel.
    int r_hdr = (int)MathRound(38 * s);
-   int gy = L_risk[1] + r_hdr + (int)(58 * s);
-   int gx1 = L_risk[0] + (int)(78 * s), gx2 = L_risk[0] + (int)(203 * s);
-   int gfs = (int)MathRound(18 * s), lfs = (int)MathRound(12 * s);
-   PU_TxtA("rG1v",StringFormat("%.2f%%",dd_d),gx1,gy - (int)(10 * s),PU_TXT_HI,gfs,true,PU_MONO,ANCHOR_CENTER);
-   PU_TxtA("rG1l","Daily DD",gx1,gy + (int)(12 * s),PU_TXT,lfs,false,PU_FONT,ANCHOR_CENTER);
-   PU_TxtA("rG2v",StringFormat("%.2f%%",dd_t),gx2,gy - (int)(10 * s),PU_TXT_HI,gfs,true,PU_MONO,ANCHOR_CENTER);
-   PU_TxtA("rG2l","Total DD",gx2,gy + (int)(12 * s),PU_TXT,lfs,false,PU_FONT,ANCHOR_CENTER);
+   //--- same origin as PU_DrawRiskGauges(): gy = hdr + 58*s from L_risk[1]
+   int gyc   = L_risk[1] + r_hdr + (int)(58 * s);            // arc centre
+   int gx1   = L_risk[0] + (int)(78 * s);
+   int gx2   = L_risk[0] + (int)(203 * s);
+   int gfs   = (int)MathRound(17 * s);
+   int lfs   = (int)MathRound(11 * s);
+   //--- value above the centre line, caption below it, both inside the arc
+   PU_TxtFit("rG1v",StringFormat("%.2f%%",dd_d),gx1,gyc - (int)(14 * s),PU_TXT_HI,gfs,
+             (int)(78 * s),true,PU_MONO,ANCHOR_CENTER);
+   PU_TxtFit("rG1l","Daily DD",gx1,gyc + (int)(4 * s),PU_TXT,lfs,
+             (int)(78 * s),false,PU_FONT,ANCHOR_CENTER);
+   PU_TxtFit("rG2v",StringFormat("%.2f%%",dd_t),gx2,gyc - (int)(14 * s),PU_TXT_HI,gfs,
+             (int)(78 * s),true,PU_MONO,ANCHOR_CENTER);
+   PU_TxtFit("rG2l","Total DD",gx2,gyc + (int)(4 * s),PU_TXT,lfs,
+             (int)(78 * s),false,PU_FONT,ANCHOR_CENTER);
 
    bool safe = (dd_d < InpMaxDailyDDPercent * 0.5 && dd_t < InpMaxTotalDDPercent * 0.5);
    string rstat = (m_daily_halted || m_total_halted) ? "HALT" : (safe ? "SAFE" : "WARN");
@@ -2038,9 +2124,6 @@ void PU_TextPass(double s)
    string rlbl[3] = {"Risk Status","Max Risk","SL Protection"};
    string rval[3];
    color rvc[3];
-   rval[0] = rstat;                        rvc[0] = rcol;
-   rval[1] = StringFormat("%.1f%%",InpMaxDailyDDPercent); rvc[1] = PU_TXT_HI;
-   rval[2] = (InpMaxLossPerTradeUSD > 0.0) ? "ON" : "OFF"; rvc[2] = (InpMaxLossPerTradeUSD > 0.0) ? PU_GREEN : PU_TXT_DIM;
    int rfs = (int)MathRound(13.5 * s);
    for(int k = 0; k < 3; k++)
      {
@@ -2133,7 +2216,12 @@ void PU_DrawTradeRows(double s)
 
    int frs = (int)MathRound(18 * s);
    string cnt = "Open Trades (" + IntegerToString(shown) + ")";
-   PU_GoldTxt("tradesT",cnt,L_trades[0] + (int)(45 * s),L_trades[1] + hdr / 2 - (int)(12 * s),frs);
+   //--- stop before the close affordance
+   int tr_title_r = L_trades[0] + L_trades[2] - (int)(34 * s);
+   int tr_title_w = tr_title_r - (L_trades[0] + (int)(45 * s));
+   if(tr_title_w < (int)(60 * s)) tr_title_w = (int)(60 * s);
+   PU_GoldTxtFit("tradesT",cnt,L_trades[0] + (int)(45 * s),
+                 L_trades[1] + hdr / 2 - (int)(12 * s),frs,tr_title_w);
   }
 
 void PU_DrawStrategyRows(double s)
@@ -2157,7 +2245,14 @@ void PU_DrawStrategyRows(double s)
      }
 
    int ry = hy + (int)(33 * s);
-   double pitch = (double)(L_strat[3] - (int)(10 * s) - (ry - L_strat[1])) / 9.0;
+   double avail = (double)(L_strat[3] - (int)(10 * s) - (ry - L_strat[1]));
+   //--- cap the row pitch: on a tall window the panel grows but the row
+   //--- content does not, so stretching to fill left huge ragged gaps
+   double pitch_max = 34.0 * s;
+   double pitch = avail / 9.0;
+   if(pitch > pitch_max) pitch = pitch_max;
+   //--- centre the block of rows vertically inside the panel
+   ry = ry + (int)((avail - pitch * 9.0) / 2.0);
    int rfs = (int)MathRound(13 * s);
    int rowx[9] = {20,58,104,154,194,222,336,396,456};
    for(int i = 0; i < 9; i++)
@@ -2238,14 +2333,18 @@ void PU_DrawKpiValues(double s)
    string lbl[4] = {"Total Trades","Win Rate","Profit Factor","Net Profit"};
    string val[4];
    color vc[4];
+   //--- a zero-trade account has NO win rate, NO profit factor and NO net
+   //--- profit. Printing "0.0%" / "0.00" / "+$0.00" reads as a broken metric,
+   //--- so show an em-dash placeholder until there is history to average.
+   bool has = (trades > 0);
    val[0] = IntegerToString(trades);
-   val[1] = StringFormat("%.1f%%",wr);
-   val[2] = StringFormat("%.2f",pf);
-   val[3] = (net >= 0.0 ? "+" : "") + PUMoney(net);
-   vc[0] = PU_TXT_HI;
-   vc[1] = PU_GREEN;
-   vc[2] = PU_TXT_HI;
-   vc[3] = (net >= 0.0) ? PU_GREEN : PU_RED;
+   val[1] = has ? StringFormat("%.1f%%",wr) : "--";
+   val[2] = has ? StringFormat("%.2f",pf)   : "--";
+   val[3] = has ? ((net >= 0.0 ? "+" : "") + PUMoney(net)) : "--";
+   vc[0] = has ? PU_TXT_HI : PU_TXT_DIM;
+   vc[1] = has ? PU_GREEN  : PU_TXT_DIM;
+   vc[2] = has ? PU_TXT_HI : PU_TXT_DIM;
+   vc[3] = has ? ((net >= 0.0) ? PU_GREEN : PU_RED) : PU_TXT_DIM;
 
    for(int i = 0; i < 4; i++)
      {
@@ -2300,12 +2399,19 @@ void PU_DrawPerfTable(double s)
                 PU_TXT_HI,fs,(int)(54 * s),false,PU_MONO,ANCHOR_RIGHT_UPPER);
       PU_TxtFit("pfL" + IntegerToString(i),IntegerToString(n_lo),r[0] + (int)(288 * s),y,
                 PU_TXT_HI,fs,(int)(62 * s),false,PU_MONO,ANCHOR_RIGHT_UPPER);
-      PU_TxtFit("pfN" + IntegerToString(i),(n_net >= 0.0 ? "+" : "") + PUMoney(n_net),
-                r[0] + (int)(386 * s),y,(n_net >= 0.0) ? PU_GREEN : PU_RED,fs,
+      //--- same zero-state rule as the KPI cards: no history -> placeholder,
+      //--- never a green "+$0.00" that looks like a real result
+      bool row_has = (n_tr > 0);
+      PU_TxtFit("pfN" + IntegerToString(i),
+                row_has ? ((n_net >= 0.0 ? "+" : "") + PUMoney(n_net)) : "--",
+                r[0] + (int)(386 * s),y,
+                row_has ? ((n_net >= 0.0) ? PU_GREEN : PU_RED) : PU_TXT_DIM,fs,
                 (int)(92 * s),true,PU_MONO,ANCHOR_RIGHT_UPPER);
-      PU_TxtFit("pfR" + IntegerToString(i),StringFormat("%.1f%%",wr),
+      PU_TxtFit("pfR" + IntegerToString(i),
+                row_has ? StringFormat("%.1f%%",wr) : "--",
                 r[0] + PW - (int)(18 * s),y,
-                PU_GREEN,fs,(int)(48 * s),true,PU_MONO,ANCHOR_RIGHT_UPPER);
+                row_has ? PU_GREEN : PU_TXT_DIM,fs,(int)(48 * s),true,PU_MONO,
+                ANCHOR_RIGHT_UPPER);
      }
   }
 
@@ -2387,22 +2493,42 @@ void PU_DrawEquityCharts(double s)
                 r[1] + by + bh * i / 4 - (int)(8 * s),PU_TXT,fs,(int)(42 * s),false,PU_MONO,
                 ANCHOR_LEFT_UPPER);
      }
-   // x labels: 4 evenly spaced timestamps of the current window
-   int win = PU_WindowSeconds();
-   datetime now = TimeCurrent();
+   // x labels: taken from the points actually plotted, not from a clock
+   // window. With no closed trades the window was 0, so all four labels
+   // collapsed onto TimeCurrent() and printed the same stamp four times.
+   int npts = m_eq_count;
+   datetime t_first = 0, t_last = 0;
+   if(npts > 0)
+     {
+      t_first = m_eq_points[0].time;
+      t_last  = m_eq_points[npts - 1].time;
+     }
+   bool have_span = (t_first > 0 && t_last > t_first);
    for(int k = 0; k < 4; k++)
      {
-      datetime t = now - (datetime)((double)win * (3 - k) / 3.0);
+      datetime t;
+      if(have_span) t = t_first + (datetime)((double)(t_last - t_first) * (double)k / 3.0);
+      else          t = (t_last > 0) ? t_last : TimeCurrent();
+      //--- a zero-length series cannot produce four distinct labels
+      if(!have_span && k > 0)
+        {
+         ObjectDelete(0,PU_PFX + "t_eqX" + IntegerToString(k));
+         continue;
+        }
       ENUM_ANCHOR_POINT an = (k == 0) ? ANCHOR_LEFT_UPPER : ((k == 3) ? ANCHOR_RIGHT_UPPER : ANCHOR_UPPER);
       int xx = r[0] + bx + bw * k / 3;
-      PU_TxtA("eqX" + IntegerToString(k),TimeToString(t,TIME_DATE | TIME_MINUTES),xx,
-              r[1] + by + bh + (int)(9 * s),PU_TXT_MUT,(int)MathRound(12.5 * s),false,PU_FONT,an);
+      string stamp = have_span ? TimeToString(t,TIME_DATE | TIME_MINUTES)
+                               : TimeToString(t,TIME_MINUTES);
+      PU_TxtFit("eqX" + IntegerToString(k),stamp,xx,
+                r[1] + by + bh + (int)(9 * s),PU_TXT_MUT,(int)MathRound(12 * s),
+                (int)(bw / 3 - 6 * s),false,PU_FONT,an);
      }
-   // legend
-   int lx = r[0] + r[2] - (int)(126 * s);
+   // legend: right-aligned against the expand button, never under it
+   int legend_r = L_eq_expand[0] - (int)(8 * s);
+   int lx = legend_r - (int)(124 * s);
    I_DotLegend(lx,r[1] + (int)(20 * s),C'56,168,235');
    PU_Txt("eqLeg1","Equity",lx + (int)(10 * s),r[1] + (int)(12 * s),PU_TXT,(int)MathRound(12.5 * s),false,PU_FONT);
-   lx += (int)(62 * s);
+   lx += (int)(70 * s);
    I_DotLegend(lx,r[1] + (int)(20 * s),PU_GOLD_L);
    PU_Txt("eqLeg2","HWM",lx + (int)(10 * s),r[1] + (int)(12 * s),PU_TXT,(int)MathRound(12.5 * s),false,PU_FONT);
   }
@@ -3173,28 +3299,46 @@ void PU_DrawDockStates(double s)
    //--- captions are labels: recolour them for the disabled state
    for(int d = 0; d < PU_DOCK_N; d++)
      {
-      string lbl = PU_DOCK_TXT[d];
-      string parts[2];
-      int np = 1;
-      if(StringFind(lbl,"\n") >= 0)
-        {
-         parts[0] = StringSubstr(lbl,0,StringFind(lbl,"\n"));
-         parts[1] = StringSubstr(lbl,StringFind(lbl,"\n") + 1);
-         np = 2;
-        }
-      else parts[0] = lbl;
       bool en2 = PU_DockEnabled(d);
       color tc = en2 ? ((g_pu_dock_hover == d) ? PU_GOLD_HI : PU_TXT_HI) : PU_TXT_DIM;
-      int fs = (int)MathRound(12.5 * s);
-      int maxw = L_dock_btn[d][2] - (int)(8 * s);
-      for(int q = 0; q < np; q++)
+      int fs   = (int)MathRound(12.5 * s);
+      int fmin = (int)MathRound(9.0 * s);
+      if(fmin < 8) fmin = 8;
+      int maxw = L_dock_btn[d][2] - (int)(10 * s);
+
+      //--- an explicit "\n" in the caption forces the break
+      string l1, l2;
+      string raw = PU_DOCK_TXT[d];
+      int nl = StringFind(raw,"\n");
+      if(nl >= 0) { l1 = StringSubstr(raw,0,nl); l2 = StringSubstr(raw,nl + 1); }
+      else        { l1 = raw; l2 = ""; }
+
+      //--- if the single line cannot fit at a legible size, break on a space
+      if(StringLen(l2) == 0 && PU_TextW(l1,fs,PU_FONT) > maxw)
         {
-         int ty = (np == 1)
-                  ? L_dock_btn[d][1] + L_dock_btn[d][3] - (int)(27 * s)
-                  : L_dock_btn[d][1] + L_dock_btn[d][3] - (int)(35 * s) + q * (int)(15 * s);
-         PU_TxtFit("dock" + IntegerToString(d) + "_" + IntegerToString(q),parts[q],
-                   L_dock_btn[d][0] + L_dock_btn[d][2] / 2,ty,tc,fs,maxw,true,PU_FONT,
-                   ANCHOR_UPPER);
+         string s1, s2;
+         PU_SplitCaption(l1,s1,s2);
+         if(StringLen(s2) > 0 && PU_TextW(s1,fs,PU_FONT) <= maxw)
+           { l1 = s1; l2 = s2; }
+        }
+
+      //--- draw 1 or 2 lines, right up against the bottom of the button
+      int bt = L_dock_btn[d][1] + L_dock_btn[d][3];
+      if(StringLen(l2) > 0)
+        {
+         PU_TxtFitFloor("dock" + IntegerToString(d) + "_0",l1,
+                        L_dock_btn[d][0] + L_dock_btn[d][2] / 2,bt - (int)(36 * s),
+                        tc,fs,maxw,fmin,true,PU_FONT,ANCHOR_UPPER);
+         PU_TxtFitFloor("dock" + IntegerToString(d) + "_1",l2,
+                        L_dock_btn[d][0] + L_dock_btn[d][2] / 2,bt - (int)(22 * s),
+                        tc,fs,maxw,fmin,true,PU_FONT,ANCHOR_UPPER);
+        }
+      else
+        {
+         PU_TxtFitFloor("dock" + IntegerToString(d) + "_0",l1,
+                        L_dock_btn[d][0] + L_dock_btn[d][2] / 2,bt - (int)(27 * s),
+                        tc,fs,maxw,fmin,true,PU_FONT,ANCHOR_UPPER);
+         ObjectDelete(0,PU_PFX + "t_dock" + IntegerToString(d) + "_1");
         }
      }
   }

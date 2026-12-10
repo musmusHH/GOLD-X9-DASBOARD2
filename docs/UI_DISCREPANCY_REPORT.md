@@ -276,3 +276,29 @@ re-asserts z-order at the end of every frame so draw sequence cannot matter.
 `preview/gold_x9_premium.png` is regenerated from the same geometry, so the
 preview and the MQL4 now agree. The preview is a Pillow rendering, not a
 terminal capture — it verifies layout maths, not MT4's font rasteriser.
+
+## 17. BUILD r5 — window-fill, dock fit, zero-state, equity axis
+
+The r4 panel rendered but did not *fit*: on a 1280x827 chart the three
+columns stopped around y=693 and left ~130 px of dead chart underneath, the
+dock's last button was clipped, and a fresh account printed metrics that
+looked broken. Root causes and fixes:
+
+| # | Symptom (user screenshot) | Root cause | Fix |
+|---|---|---|---|
+| 1 | Content ends well above the chart bottom | `s` is the **min** of the width and height fits, so on a squarer window the width binds and the scaled design is shorter than H | `PanelGeometry()` now pins the dock to `H - ds - 11*s`, stacks the command bar above it, and stretches the three tall columns (strategies, chart, equity) to that shared bottom line |
+| 2 | 78 px dead strip on the right | `PU_PriceScaleW()` reserved room for the **native** price scale, which `ApplyPremiumChartFraming()` hides | returns 0; the dashboard paints its own in-bezel ruler |
+| 3 | "Reset Halt" clipped, captions spilling | 9 buttons + 8 gaps + 18 px padding exceeded the dock width by 18 px at every scale | integer-division width that always floors, plus a 34*s minimum |
+| 4 | Captions shrank to unreadable single characters | `PU_TxtFit` shrank to a floor of 5 px | `PU_TxtFitFloor` with a 9 px legible floor, and `PU_SplitCaption` wraps "Delete Pending" / "Reset Halt" onto two lines |
+| 5 | Equity x-axis printed `2026.12.10 20:40` four times, overlapping | labels came from a `PU_WindowSeconds()` clock window; with no closed trades the window was 0 and all four samples collapsed onto `TimeCurrent()` | labels are taken from the first/last **plotted** point; a zero-length series draws one label |
+| 6 | `0.0%` / `0.00` / `+$0.00` on a zero-trade account | KPIs formatted unconditionally | KPI cards and the perf table show `--` in the dim colour until `trades > 0` |
+| 7 | "Profit Analyzer" under the period chips, "Open Trades (n)" under the close button | titles drawn at a fixed size with no right limit | `PU_GoldTxtFit` clamps to the space before the chips / close affordance |
+| 8 | Risk gauge values sat low in the arc and clipped | text used its own origin instead of the arc centre | both now measure from `L_risk[1] + hdr + 58*s`, the same origin as `I_Gauge` |
+| 9 | Equity header legend ran into the expand button | legend anchored from a fixed offset | right-aligned against `L_eq_expand`, expand inset matched to 11*s |
+| 10 | Expand button read as a left chevron | `I_Expand` drew overlapping lines that merged at 12 px | redrawn as four 2 px corner brackets with a centre gap |
+| 11 | Strategy rows had large ragged gaps on a tall window | row pitch stretched to fill the grown panel | pitch capped at `34*s` and the block centred |
+
+The preview renderer (`tools/gx9_ui.py`, `tools/render_preview.py`,
+`tools/gx9_icons.py`) was changed in lockstep, so
+`preview/gold_x9_premium.png` and `preview/gold_x9_premium_1280.png` are
+generated from the same geometry the EA uses.

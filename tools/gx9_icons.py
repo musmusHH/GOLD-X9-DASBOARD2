@@ -249,12 +249,17 @@ def gear_small(c, x, y, s, col=None):
 
 
 def expand(c, x, y, s, col):
-    n = max(3, s // 3)
-    for i in range(n):
-        c.hline(x, x + n - i, y + i, col, 255)
-        c.hline(x + s - 1, x + s - 1 - (n - i), y + i, col, 255)
-        c.hline(x, x + n - i, y + s - 1 - i, col, 255)
-        c.hline(x + s - 1, x + s - 1 - (n - i), y + s - 1 - i, col, 255)
+    g = max(3, s // 3)
+    x2, y2 = x + s - 1, y + s - 1
+    for t in range(2):
+        c.hline(x, x + g - 1, y + t, col, 255)
+        c.vline(x + t, y, y + g - 1, col, 255)
+        c.hline(x2 - g + 1, x2, y + t, col, 255)
+        c.vline(x2 - t, y, y + g - 1, col, 255)
+        c.hline(x, x + g - 1, y2 - t, col, 255)
+        c.vline(x + t, y2 - g + 1, y2, col, 255)
+        c.hline(x2 - g + 1, x2, y2 - t, col, 255)
+        c.vline(x2 - t, y2 - g + 1, y2, col, 255)
 
 
 def chev(c, x, y, s, col, dirn=1):

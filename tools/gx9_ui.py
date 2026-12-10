@@ -146,7 +146,7 @@ REF_RIGHT_EDGE = 1657
 REF_BOTTOM = 896
 
 
-def geometry(W: int, H: int, price_scale: int = 15, date_scale: int = 40) -> Layout:
+def geometry(W: int, H: int, price_scale: int = 0, date_scale: int = 30) -> Layout:
     """Single-scale layout: everything derives from one factor, exactly as
     PanelGeometry() does in MQL4."""
     avail_w = max(600, W - price_scale)
@@ -185,12 +185,17 @@ def geometry(W: int, H: int, price_scale: int = 15, date_scale: int = 40) -> Lay
         r.x = cx
         r.w = cw
 
-    # bottom-anchored center stack
-    dock.y = int(round(REF_DOCK[1] * s))
-    cmdbar.y = int(round(REF_CMDBAR[1] * s))
+    # --- bottom-anchored center stack: when the window is squarer than the
+    # design the dock is pinned to the chart bottom and the tall columns
+    # stretch to meet it (mirrors PanelGeometry() in MQL4).
+    bottom_y = H - date_scale - int(round(11 * s))
+    dock.y = bottom_y - dock.h
+    cmdbar.y = dock.y - int(round(5 * s)) - cmdbar.h
     chart.y = int(round(REF_CHART[1] * s))
     chart.h = (cmdbar.y - int(round(5 * s))) - chart.y
     telemetry.y = int(round(REF_TELEMETRY[1] * s))
+
+    tall_bottom = dock.y + dock.h
 
     hdr_h = int(round(40 * s))
     axis_w = int(round(62 * s))          # in-bezel price ruler
@@ -201,8 +206,8 @@ def geometry(W: int, H: int, price_scale: int = 15, date_scale: int = 40) -> Lay
     time_axis = Rect(chart.x, plot.b, chart.w, int(round(40 * s)))
 
     # left column bottom-anchored so density never collapses
-    strat.h = REF_BOTTOM and (brand.y + int(round(885 * s)) - strat.y) or strat.h
-    pa_eq.h = brand.y + int(round(885 * s)) - pa_eq.y
+    strat.h = tall_bottom - strat.y
+    pa_eq.h = tall_bottom - pa_eq.y
 
     return Layout(s, W, H, brand, account, risk, trades, strat,
                   telemetry, chart, plot, cmdbar, dock,

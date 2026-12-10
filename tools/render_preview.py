@@ -246,7 +246,9 @@ def draw_strategies(c, img, L, S, D):
 
     rows = D["strategies"]
     ry = hy + px(33, S)
-    pitch = (st.b - px(10, S) - ry) / 9.0
+    avail = st.b - px(10, S) - ry
+    pitch = min(avail / 9.0, px(34, S))
+    ry = ry + (avail - pitch * 9) / 2.0
     for i, (sid, tf, pend, buy, sell, entry, sl, tp, status) in enumerate(rows):
         y = ry + i * pitch
         if i % 2 == 0:
@@ -579,13 +581,12 @@ def draw_equity(c, img, L, S, D):
     panel_skin(c, eq, px(12, S), rim="both", header=hdr, bright=1.3, hdr_tint=(32, 28, 20))
     IC.eq_icon(c, eq.x + px(15, S), eq.y + px(9, S), px(22, S))
     gold_title(img, (eq.x + px(43, S), eq.y + px(9, S)), "Equity Curve", px(17, S))
-    lx = eq.r - px(150, S)
+    lx = eq.r - px(158, S)
     IC.dot(c, lx, eq.y + px(20, S), max(2, px(4, S)), (56, 168, 235))
     Tx(img, (lx + px(10, S), eq.y + px(12, S)), "Equity", px(12.5, S), TXT, 500)
-    lx += px(58, S)
+    lx += px(70, S)
     IC.dot(c, lx, eq.y + px(20, S), max(2, px(4, S)), GOLD_L)
     Tx(img, (lx + px(10, S), eq.y + px(12, S)), "HWM", px(12.5, S), TXT, 500)
-    IC.chev(c, eq.r - px(18, S), eq.y + px(19, S), px(4, S), TXT_MUT, 1)
 
     bx = eq.x + px(14, S)
     by = eq.y + hdr + px(10, S)
@@ -621,7 +622,7 @@ def draw_equity(c, img, L, S, D):
             c.rframe(r.x, r.y, r.w, r.h, px(7, S), (96, 101, 111), (60, 64, 72), (38, 41, 47), 240)
             Tx(img, (r.x + r.w // 2, r.y + px(8, S)), lb, px(14, S), TXT, 600)
         bx2 += r.w + px(9, S)
-    ex = eq.r - px(14, S) - px(34, S)
+    ex = eq.r - px(11, S) - px(34, S)
     c.rrect(ex, byy, px(34, S), px(34, S), px(7, S), (38, 41, 48), (21, 23, 28))
     c.rframe(ex, byy, px(34, S), px(34, S), px(7, S), (96, 101, 111), (60, 64, 72), (38, 41, 47), 240)
     IC.expand(c, ex + px(9, S), byy + px(9, S), px(16, S), TXT)

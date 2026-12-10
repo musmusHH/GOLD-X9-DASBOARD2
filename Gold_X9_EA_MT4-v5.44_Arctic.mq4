@@ -1,4 +1,4 @@
-// GOLD X9 EA v5.44 ARCTIC/PREMIUM - BUILD r4 (2026-12-10)
+// GOLD X9 EA v5.44 ARCTIC/PREMIUM - BUILD r5 (2026-12-10)
 //+------------------------------------------------------------------+
 //|                        Gold_X9_EA_MT4-v5.44_Arctic.mq4           |
 //|                                    Copyright 2026, Gold X9 System |
